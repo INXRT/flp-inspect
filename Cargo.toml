@@ -1,0 +1,18 @@
+[package]
+name = "flp-inspect"
+version = "0.1.0"
+edition = "2021"
+description = "Read-only Rust CLI and library for inspecting and diffing FL Studio .flp and .zip project files"
+license = "MIT"
+repository = "https://github.com/INXRT/flp-inspect"
+keywords = ["fl-studio", "flp", "audio", "daw", "cli"]
+categories = ["command-line-utilities", "multimedia::audio", "parser-implementations"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

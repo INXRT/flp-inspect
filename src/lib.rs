@@ -1,0 +1,656 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+const KNOWN_PLUGINS: &[&str] = &[
+    "Serum",
+    "Vital",
+    "Sylenth1",
+    "Omnisphere",
+    "Kontakt",
+    "Massive",
+    "Massive X",
+    "Diva",
+    "Pigments",
+    "Phase Plant",
+    "Spire",
+    "Nexus",
+    "Analog Lab",
+    "FabFilter Pro-Q 3",
+    "FabFilter Pro-Q 4",
+    "FabFilter Pro-L 2",
+    "FabFilter Saturn 2",
+    "Valhalla VintageVerb",
+    "ValhallaRoom",
+    "ValhallaSupermassive",
+    "RC-20",
+    "Decapitator",
+    "OTT",
+    "SOOTHE2",
+    "Ozone",
+    "Fruity Parametric EQ 2",
+    "Fruity Limiter",
+    "Fruity Reverb 2",
+    "Fruity Convolver",
+    "Gross Beat",
+    "Edison",
+    "Patcher",
+    "Sytrus",
+    "Harmor",
+    "FLEX",
+    "Maximus",
+    "Soundgoodizer",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SampleReference {
+    pub raw_path: String,
+    pub file_name: String,
+    pub is_external: bool,
+    pub exists_on_disk: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlpInspection {
+    pub file_name: String,
+    pub file_size: u64,
+    pub project_format: String,
+    pub embedded_flp_name: Option<String>,
+    pub fl_version: Option<String>,
+    pub title: Option<String>,
+    pub genre: Option<String>,
+    pub bpm: Option<f64>,
+    pub ppq: Option<u16>,
+    pub channel_count: Option<u16>,
+    pub plugins: Vec<String>,
+    pub samples: Vec<SampleReference>,
+    pub external_sample_count: usize,
+    pub parser_mode: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlpDiff {
+    pub summary: String,
+    pub bpm_from: Option<f64>,
+    pub bpm_to: Option<f64>,
+    pub added_samples: Vec<String>,
+    pub removed_samples: Vec<String>,
+    pub added_plugins: Vec<String>,
+    pub removed_plugins: Vec<String>,
+}
+
+/// Returns true if `path` is a `.zip` archive containing an FL Studio `.flp` file.
+pub fn is_fl_project_zip(path: &Path) -> bool {
+    let is_zip_ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.eq_ignore_ascii_case("zip"))
+        .unwrap_or(false);
+    if !is_zip_ext || !path.is_file() {
+        return false;
+    }
+
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    let Ok(archive) = zip::ZipArchive::new(file) else {
+        return false;
+    };
+
+    for i in 0..archive.len() {
+        if let Some(name) = archive.name_for_index(i) {
+            if name.to_lowercase().ends_with(".flp") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn decode_flp_string(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return String::new();
+    }
+    let looks_utf16 = bytes.len() >= 4
+        && bytes.len() % 2 == 0
+        && bytes.iter().skip(1).step_by(2).filter(|&&b| b == 0).count() * 2 >= bytes.len() / 2;
+
+    if looks_utf16 {
+        let u16s: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .take_while(|&v| v != 0)
+            .collect();
+        String::from_utf16_lossy(&u16s).trim().to_string()
+    } else {
+        let trimmed = match bytes.iter().position(|&b| b == 0) {
+            Some(idx) => &bytes[..idx],
+            None => bytes,
+        };
+        String::from_utf8_lossy(trimmed).trim().to_string()
+    }
+}
+
+fn read_vlq(data: &[u8], pos: &mut usize) -> Option<usize> {
+    let mut value: usize = 0;
+    let mut shift = 0;
+    while *pos < data.len() {
+        let byte = data[*pos];
+        *pos += 1;
+        value |= ((byte & 0x7F) as usize) << shift;
+        if (byte & 0x80) == 0 {
+            return Some(value);
+        }
+        shift += 7;
+        if shift > 28 {
+            return None;
+        }
+    }
+    None
+}
+
+fn looks_like_audio_path(s: &str) -> bool {
+    let lower = s.to_lowercase();
+    lower.ends_with(".wav")
+        || lower.ends_with(".mp3")
+        || lower.ends_with(".flac")
+        || lower.ends_with(".ogg")
+        || lower.ends_with(".aiff")
+        || lower.ends_with(".aif")
+}
+
+fn build_sample_ref(
+    raw_path: &str,
+    project_root: Option<&Path>,
+    bundled_zip_names: &BTreeSet<String>,
+) -> SampleReference {
+    let cleaned = raw_path.trim().trim_matches('"').to_string();
+    let p = PathBuf::from(&cleaned);
+    let file_name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| cleaned.clone());
+
+    if bundled_zip_names.contains(&file_name.to_lowercase()) {
+        return SampleReference {
+            raw_path: cleaned,
+            file_name,
+            is_external: false,
+            exists_on_disk: true,
+        };
+    }
+
+    let (is_external, exists_on_disk) = if let Some(root) = project_root {
+        let root_canon = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        if p.is_absolute() {
+            let exists = p.is_file();
+            let p_canon = fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+            let inside = p_canon.starts_with(&root_canon);
+            (!inside, exists)
+        } else {
+            let joined = root.join(&cleaned);
+            let in_samples = root.join("Samples").join(&file_name);
+            let exists = joined.is_file() || in_samples.is_file();
+            (false, exists)
+        }
+    } else {
+        (p.is_absolute(), p.is_file())
+    };
+
+    SampleReference {
+        raw_path: cleaned,
+        file_name,
+        is_external,
+        exists_on_disk,
+    }
+}
+
+fn scan_fallback_plugins_and_samples(
+    raw: &[u8],
+    plugins: &mut BTreeSet<String>,
+    sample_paths: &mut BTreeSet<String>,
+) {
+    let mut ascii_buf = String::with_capacity(raw.len().min(512_000));
+    for &b in raw.iter().take(2_000_000) {
+        if (0x20..=0x7E).contains(&b) {
+            ascii_buf.push(b as char);
+        } else {
+            ascii_buf.push('\n');
+        }
+    }
+
+    let mut utf16_buf = String::new();
+    for pair in raw.chunks_exact(2).take(1_000_000) {
+        let ch = u16::from_le_bytes([pair[0], pair[1]]);
+        if (0x20..=0x7E).contains(&ch) {
+            utf16_buf.push(ch as u8 as char);
+        } else {
+            utf16_buf.push('\n');
+        }
+    }
+
+    let combined_lower = format!("{}\n{}", ascii_buf, utf16_buf).to_lowercase();
+    for &plug in KNOWN_PLUGINS {
+        if combined_lower.contains(&plug.to_lowercase()) {
+            plugins.insert(plug.to_string());
+        }
+    }
+
+    for source in [&ascii_buf, &utf16_buf] {
+        for line in source.lines() {
+            let trimmed = line.trim();
+            if trimmed.len() >= 6 && trimmed.len() <= 260 && looks_like_audio_path(trimmed) {
+                if trimmed.contains('\\') || trimmed.contains('/') || !trimmed.contains(' ') {
+                    sample_paths.insert(trimmed.to_string());
+                }
+            }
+        }
+    }
+}
+
+fn inspect_flp_bytes(
+    raw: &[u8],
+    file_name: String,
+    file_size: u64,
+    project_format: String,
+    embedded_flp_name: Option<String>,
+    project_root: Option<&Path>,
+    bundled_zip_samples: Vec<String>,
+) -> FlpInspection {
+    let mut fl_version: Option<String> = None;
+    let mut title: Option<String> = None;
+    let mut genre: Option<String> = None;
+    let mut bpm: Option<f64> = None;
+    let mut ppq: Option<u16> = None;
+    let mut channel_count: Option<u16> = None;
+    let mut plugins: BTreeSet<String> = BTreeSet::new();
+    let mut sample_paths: BTreeSet<String> = BTreeSet::new();
+    let mut parser_mode = if project_format == "zip" {
+        "zip-binary-fallback".to_string()
+    } else {
+        "binary-fallback".to_string()
+    };
+
+    if raw.len() >= 22 && &raw[0..4] == b"FLhd" {
+        let header_len = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]) as usize;
+        if header_len >= 6 && raw.len() >= 8 + header_len + 8 {
+            channel_count = Some(u16::from_le_bytes([raw[10], raw[11]]));
+            ppq = Some(u16::from_le_bytes([raw[12], raw[13]]));
+
+            let data_chunk_start = 8 + header_len;
+            if &raw[data_chunk_start..data_chunk_start + 4] == b"FLdt" {
+                parser_mode = if project_format == "zip" {
+                    "native-flp-zip-stream".to_string()
+                } else {
+                    "native-flp-stream".to_string()
+                };
+                let data_len = u32::from_le_bytes([
+                    raw[data_chunk_start + 4],
+                    raw[data_chunk_start + 5],
+                    raw[data_chunk_start + 6],
+                    raw[data_chunk_start + 7],
+                ]) as usize;
+                let mut pos = data_chunk_start + 8;
+                let end = (pos + data_len).min(raw.len());
+
+                while pos < end {
+                    let event_id = raw[pos];
+                    pos += 1;
+
+                    if event_id < 64 {
+                        if pos + 1 > end {
+                            break;
+                        }
+                        pos += 1;
+                    } else if event_id < 128 {
+                        if pos + 2 > end {
+                            break;
+                        }
+                        let val = u16::from_le_bytes([raw[pos], raw[pos + 1]]);
+                        pos += 2;
+                        if event_id == 66 && bpm.is_none() && (20..=400).contains(&val) {
+                            bpm = Some(val as f64);
+                        }
+                    } else if event_id < 192 {
+                        if pos + 4 > end {
+                            break;
+                        }
+                        let val = u32::from_le_bytes([
+                            raw[pos],
+                            raw[pos + 1],
+                            raw[pos + 2],
+                            raw[pos + 3],
+                        ]);
+                        pos += 4;
+                        if event_id == 156 {
+                            let parsed_bpm = (val as f64) / 1000.0;
+                            if (10.0..=999.0).contains(&parsed_bpm) {
+                                bpm = Some((parsed_bpm * 100.0).round() / 100.0);
+                            }
+                        }
+                    } else {
+                        let Some(len) = read_vlq(raw, &mut pos) else {
+                            break;
+                        };
+                        if pos + len > end {
+                            break;
+                        }
+                        let slice = &raw[pos..pos + len];
+                        pos += len;
+
+                        match event_id {
+                            194 => {
+                                let s = decode_flp_string(slice);
+                                if !s.is_empty() {
+                                    title = Some(s);
+                                }
+                            }
+                            196 => {
+                                let s = decode_flp_string(slice);
+                                if !s.is_empty() && looks_like_audio_path(&s) {
+                                    sample_paths.insert(s);
+                                }
+                            }
+                            199 => {
+                                let s = decode_flp_string(slice);
+                                if !s.is_empty() {
+                                    fl_version = Some(s);
+                                }
+                            }
+                            201 => {
+                                let s = decode_flp_string(slice);
+                                if !s.is_empty() && s.len() <= 64 {
+                                    plugins.insert(s);
+                                }
+                            }
+                            206 => {
+                                let s = decode_flp_string(slice);
+                                if !s.is_empty() {
+                                    genre = Some(s);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    scan_fallback_plugins_and_samples(raw, &mut plugins, &mut sample_paths);
+
+    let mut bundled_zip_names: BTreeSet<String> = BTreeSet::new();
+    for entry_path in bundled_zip_samples {
+        let base = Path::new(&entry_path)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if !base.is_empty() {
+            bundled_zip_names.insert(base);
+        }
+        sample_paths.insert(format!("zip://{}", entry_path));
+    }
+
+    let mut seen_names: BTreeSet<String> = BTreeSet::new();
+    let mut samples: Vec<SampleReference> = Vec::new();
+    for raw_p in sample_paths.into_iter().take(200) {
+        let clean_display = raw_p.strip_prefix("zip://").unwrap_or(&raw_p);
+        let sref = build_sample_ref(clean_display, project_root, &bundled_zip_names);
+        let key = sref.file_name.to_lowercase();
+        if seen_names.insert(key) {
+            samples.push(sref);
+        }
+    }
+
+    let external_sample_count = samples.iter().filter(|s| s.is_external).count();
+
+    FlpInspection {
+        file_name,
+        file_size,
+        project_format,
+        embedded_flp_name,
+        fl_version,
+        title,
+        genre,
+        bpm,
+        ppq,
+        channel_count,
+        plugins: plugins.into_iter().collect(),
+        samples,
+        external_sample_count,
+        parser_mode,
+    }
+}
+
+/// Inspects a standalone `.flp` file or an FL Studio Zipped Loop Package (`.zip`).
+pub fn inspect_project(
+    project_path: &Path,
+    project_root: Option<&Path>,
+) -> Result<FlpInspection, String> {
+    let ext = project_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_lowercase())
+        .unwrap_or_default();
+
+    let file_name = project_path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "project.flp".into());
+    let file_size = fs::metadata(project_path).map(|m| m.len()).unwrap_or(0);
+    let effective_root = project_root.or_else(|| project_path.parent());
+
+    if ext == "zip" {
+        let file = File::open(project_path)
+            .map_err(|e| format!("Could not open .zip project: {}", e))?;
+        let mut archive = zip::ZipArchive::new(file)
+            .map_err(|e| format!("Invalid .zip archive: {}", e))?;
+
+        let mut flp_index: Option<usize> = None;
+        let mut embedded_flp_name: Option<String> = None;
+        let mut bundled_audio: Vec<String> = Vec::new();
+
+        for i in 0..archive.len() {
+            if let Some(name) = archive.name_for_index(i) {
+                let lower = name.to_lowercase();
+                if lower.ends_with(".flp") && flp_index.is_none() {
+                    flp_index = Some(i);
+                    embedded_flp_name = Some(name.to_string());
+                } else if looks_like_audio_path(&lower) {
+                    bundled_audio.push(name.to_string());
+                }
+            }
+        }
+
+        let idx = flp_index.ok_or_else(|| {
+            format!(
+                "Archive '{}' does not contain an FL Studio .flp file",
+                file_name
+            )
+        })?;
+
+        let mut flp_bytes = Vec::new();
+        {
+            let mut flp_entry = archive
+                .by_index(idx)
+                .map_err(|e| format!("Failed reading .flp inside .zip: {}", e))?;
+            flp_entry
+                .read_to_end(&mut flp_bytes)
+                .map_err(|e| format!("Failed decompressing .flp inside .zip: {}", e))?;
+        }
+
+        return Ok(inspect_flp_bytes(
+            &flp_bytes,
+            file_name,
+            file_size,
+            "zip".to_string(),
+            embedded_flp_name,
+            effective_root,
+            bundled_audio,
+        ));
+    }
+
+    let raw = fs::read(project_path).map_err(|e| format!("Could not read .flp file: {}", e))?;
+    Ok(inspect_flp_bytes(
+        &raw,
+        file_name,
+        file_size,
+        "flp".to_string(),
+        None,
+        effective_root,
+        Vec::new(),
+    ))
+}
+
+pub fn diff_inspections(old: &FlpInspection, new: &FlpInspection) -> FlpDiff {
+    let old_samples: BTreeSet<String> = old.samples.iter().map(|s| s.file_name.clone()).collect();
+    let new_samples: BTreeSet<String> = new.samples.iter().map(|s| s.file_name.clone()).collect();
+    let old_plugins: BTreeSet<String> = old.plugins.iter().cloned().collect();
+    let new_plugins: BTreeSet<String> = new.plugins.iter().cloned().collect();
+
+    let added_samples: Vec<String> = new_samples.difference(&old_samples).cloned().collect();
+    let removed_samples: Vec<String> = old_samples.difference(&new_samples).cloned().collect();
+    let added_plugins: Vec<String> = new_plugins.difference(&old_plugins).cloned().collect();
+    let removed_plugins: Vec<String> = old_plugins.difference(&new_plugins).cloned().collect();
+
+    let mut parts = Vec::new();
+    if let (Some(a), Some(b)) = (old.bpm, new.bpm) {
+        if (a - b).abs() > 0.01 {
+            parts.push(format!("BPM {} -> {}", a, b));
+        }
+    }
+    if !added_samples.is_empty() {
+        parts.push(format!("+{} sample(s)", added_samples.len()));
+    }
+    if !removed_samples.is_empty() {
+        parts.push(format!("-{} sample(s)", removed_samples.len()));
+    }
+    if !added_plugins.is_empty() {
+        parts.push(format!("+{}", added_plugins.join(", ")));
+    }
+    if !removed_plugins.is_empty() {
+        parts.push(format!("-{}", removed_plugins.join(", ")));
+    }
+    if parts.is_empty() {
+        parts.push("Arrangement, MIDI, or mixer automation updated".to_string());
+    }
+
+    FlpDiff {
+        summary: parts.join(" | "),
+        bpm_from: old.bpm,
+        bpm_to: new.bpm,
+        added_samples,
+        removed_samples,
+        added_plugins,
+        removed_plugins,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    fn make_synthetic_flp(bpm_x1000: u32, plugin: &str, sample: Option<&str>) -> Vec<u8> {
+        let mut events = Vec::new();
+        events.push(156u8);
+        events.extend_from_slice(&bpm_x1000.to_le_bytes());
+
+        let mut plug_bytes = plugin.as_bytes().to_vec();
+        plug_bytes.push(0);
+        events.push(201u8);
+        events.push(plug_bytes.len() as u8);
+        events.extend_from_slice(&plug_bytes);
+
+        if let Some(s) = sample {
+            let mut s_bytes = s.as_bytes().to_vec();
+            s_bytes.push(0);
+            events.push(196u8);
+            events.push(s_bytes.len() as u8);
+            events.extend_from_slice(&s_bytes);
+        }
+
+        let mut out = Vec::new();
+        out.extend_from_slice(b"FLhd");
+        out.extend_from_slice(&6u32.to_le_bytes());
+        out.extend_from_slice(&0i16.to_le_bytes());
+        out.extend_from_slice(&12u16.to_le_bytes());
+        out.extend_from_slice(&96u16.to_le_bytes());
+        out.extend_from_slice(b"FLdt");
+        out.extend_from_slice(&(events.len() as u32).to_le_bytes());
+        out.extend_from_slice(&events);
+        out
+    }
+
+    #[test]
+    fn parses_zip_loop_package_and_skips_unrelated_zip() {
+        let tmp = std::env::temp_dir().join("flp_inspect_zip_test");
+        let _ = fs::create_dir_all(&tmp);
+
+        let fl_zip = tmp.join("Session_Pack.zip");
+        {
+            let f = File::create(&fl_zip).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = SimpleFileOptions::default();
+            zw.start_file("Session_Pack.flp", opts).unwrap();
+            zw.write_all(&make_synthetic_flp(128000, "Serum", None))
+                .unwrap();
+            zw.start_file("Kick_909.wav", opts).unwrap();
+            zw.write_all(b"RIFFdemo").unwrap();
+            zw.finish().unwrap();
+        }
+        assert!(is_fl_project_zip(&fl_zip));
+
+        let info = inspect_project(&fl_zip, Some(&tmp)).unwrap();
+        assert_eq!(info.project_format, "zip");
+        assert_eq!(info.bpm, Some(128.0));
+        assert_eq!(info.ppq, Some(96));
+        assert_eq!(info.channel_count, Some(12));
+        assert!(info.plugins.iter().any(|p| p == "Serum"));
+        assert!(info.samples.iter().any(|s| s.file_name == "Kick_909.wav" && !s.is_external));
+        assert_eq!(info.external_sample_count, 0);
+
+        let other_zip = tmp.join("notes.zip");
+        {
+            let f = File::create(&other_zip).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = SimpleFileOptions::default();
+            zw.start_file("readme.txt", opts).unwrap();
+            zw.write_all(b"plain archive").unwrap();
+            zw.finish().unwrap();
+        }
+        assert!(!is_fl_project_zip(&other_zip));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn diffs_two_flp_revisions() {
+        let tmp = std::env::temp_dir().join("flp_inspect_diff_test");
+        let _ = fs::create_dir_all(&tmp);
+
+        let a_path = tmp.join("v1.flp");
+        let b_path = tmp.join("v2.flp");
+        fs::write(&a_path, make_synthetic_flp(124000, "Serum", Some("Samples/Kick.wav"))).unwrap();
+        fs::write(&b_path, make_synthetic_flp(130000, "Vital", Some("Samples/Snare.wav"))).unwrap();
+
+        let a = inspect_project(&a_path, Some(&tmp)).unwrap();
+        let b = inspect_project(&b_path, Some(&tmp)).unwrap();
+        let diff = diff_inspections(&a, &b);
+
+        assert_eq!(diff.bpm_from, Some(124.0));
+        assert_eq!(diff.bpm_to, Some(130.0));
+        assert_eq!(diff.added_plugins, vec!["Vital".to_string()]);
+        assert_eq!(diff.removed_plugins, vec!["Serum".to_string()]);
+        assert_eq!(diff.added_samples, vec!["Snare.wav".to_string()]);
+        assert_eq!(diff.removed_samples, vec!["Kick.wav".to_string()]);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}

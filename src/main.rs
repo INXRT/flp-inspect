@@ -1,0 +1,175 @@
+use flp_inspect::{diff_inspections, inspect_project, FlpInspection};
+use std::env;
+use std::path::Path;
+use std::process;
+
+fn format_bytes(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{} B", bytes)
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.2} MB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
+
+fn print_usage() {
+    eprintln!(
+        "Usage:
+  flp-inspect <file.flp|file.zip> [--json]
+  flp-inspect diff <old.flp|zip> <new.flp|zip> [--json]
+  flp-inspect check <file.flp|file.zip>"
+    );
+}
+
+fn print_inspection(info: &FlpInspection) {
+    println!(
+        "File      : {} ({}, {})",
+        info.file_name,
+        info.project_format,
+        format_bytes(info.file_size)
+    );
+    if let Some(ref emb) = info.embedded_flp_name {
+        println!("Embedded  : {}", emb);
+    }
+    if let Some(ref ver) = info.fl_version {
+        println!("FL Version: {}", ver);
+    }
+    if let Some(ref title) = info.title {
+        println!("Title     : {}", title);
+    }
+    let bpm_str = info
+        .bpm
+        .map(|b| format!("{} BPM", b))
+        .unwrap_or_else(|| "unknown".to_string());
+    let ppq_str = info
+        .ppq
+        .map(|p| format!("{} PPQ", p))
+        .unwrap_or_else(|| "? PPQ".to_string());
+    let ch_str = info
+        .channel_count
+        .map(|c| format!("{} channels", c))
+        .unwrap_or_else(|| "? channels".to_string());
+    println!("Tempo     : {} ({}, {})", bpm_str, ppq_str, ch_str);
+    println!("Parser    : {}", info.parser_mode);
+
+    println!("\nPlugins ({}):", info.plugins.len());
+    if info.plugins.is_empty() {
+        println!("  (none detected)");
+    } else {
+        for p in &info.plugins {
+            println!("  - {}", p);
+        }
+    }
+
+    println!(
+        "\nSamples ({} total, {} external):",
+        info.samples.len(),
+        info.external_sample_count
+    );
+    if info.samples.is_empty() {
+        println!("  (none detected)");
+    } else {
+        for s in &info.samples {
+            let tag = if s.is_external { "[ext]" } else { "[ok] " };
+            println!("  {} {}", tag, s.raw_path);
+        }
+    }
+}
+
+fn main() {
+    let raw_args: Vec<String> = env::args().skip(1).collect();
+    if raw_args.is_empty() || raw_args.iter().any(|a| a == "-h" || a == "--help") {
+        print_usage();
+        process::exit(if raw_args.is_empty() { 1 } else { 0 });
+    }
+
+    let as_json = raw_args.iter().any(|a| a == "--json");
+    let args: Vec<&str> = raw_args
+        .iter()
+        .map(|s| s.as_str())
+        .filter(|&a| a != "--json")
+        .collect();
+
+    if args.is_empty() {
+        print_usage();
+        process::exit(1);
+    }
+
+    match args[0] {
+        "diff" => {
+            if args.len() < 3 {
+                eprintln!("error: diff requires two project paths");
+                print_usage();
+                process::exit(1);
+            }
+            let old = inspect_project(Path::new(args[1]), None).unwrap_or_else(|e| {
+                eprintln!("error: {}", e);
+                process::exit(1);
+            });
+            let new = inspect_project(Path::new(args[2]), None).unwrap_or_else(|e| {
+                eprintln!("error: {}", e);
+                process::exit(1);
+            });
+            let diff = diff_inspections(&old, &new);
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&diff).unwrap());
+            } else {
+                println!("Summary: {}", diff.summary);
+                if let (Some(a), Some(b)) = (diff.bpm_from, diff.bpm_to) {
+                    if (a - b).abs() > 0.01 {
+                        println!("BPM    : {} -> {}", a, b);
+                    }
+                }
+                for p in &diff.added_plugins {
+                    println!("  + plugin: {}", p);
+                }
+                for p in &diff.removed_plugins {
+                    println!("  - plugin: {}", p);
+                }
+                for s in &diff.added_samples {
+                    println!("  + sample: {}", s);
+                }
+                for s in &diff.removed_samples {
+                    println!("  - sample: {}", s);
+                }
+            }
+        }
+        "check" => {
+            if args.len() < 2 {
+                eprintln!("error: check requires a project path");
+                process::exit(1);
+            }
+            let info = inspect_project(Path::new(args[1]), None).unwrap_or_else(|e| {
+                eprintln!("error: {}", e);
+                process::exit(1);
+            });
+            if info.external_sample_count > 0 {
+                eprintln!(
+                    "External sample paths found ({}):",
+                    info.external_sample_count
+                );
+                for s in info.samples.iter().filter(|s| s.is_external) {
+                    eprintln!("  - {}", s.raw_path);
+                }
+                process::exit(1);
+            }
+            println!(
+                "OK: {} ({} samples, 0 external)",
+                info.file_name,
+                info.samples.len()
+            );
+        }
+        target => {
+            let info = inspect_project(Path::new(target), None).unwrap_or_else(|e| {
+                eprintln!("error: {}", e);
+                process::exit(1);
+            });
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&info).unwrap());
+            } else {
+                print_inspection(&info);
+            }
+        }
+    }
+}
