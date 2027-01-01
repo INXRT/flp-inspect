@@ -1,7 +1,7 @@
 use flp_inspect::{
     audit_external_samples, diff_inspections, filter_by_bpm, filter_by_plugin, format_scan_csv,
-    inspect_project, scan_directory, sort_scanned_projects, summarize_bpm, summarize_fl_versions,
-    summarize_plugins, FlpInspection, PluginUsageStat, ScannedProject,
+    format_scan_markdown, inspect_project, scan_directory, sort_scanned_projects, summarize_bpm,
+    summarize_fl_versions, summarize_plugins, FlpInspection, PluginUsageStat, ScannedProject,
 };
 use std::env;
 use std::path::Path;
@@ -21,7 +21,7 @@ fn print_usage() {
     eprintln!(
         "Usage:
   flp-inspect <file.flp|file.zip> [--json]
-  flp-inspect scan <dir> [--min-bpm N] [--max-bpm N] [--plugin NAME] [--sort KEY] [--json|--csv]
+  flp-inspect scan <dir> [--min-bpm N] [--max-bpm N] [--plugin NAME] [--sort KEY] [--json|--csv|--md]
   flp-inspect plugins <dir> [--json]
   flp-inspect samples <dir> [--strict] [--json]
   flp-inspect bpm <dir> [--json]
@@ -151,6 +151,7 @@ fn main() {
 
     let as_json = raw_args.iter().any(|a| a == "--json");
     let as_csv = raw_args.iter().any(|a| a == "--csv");
+    let as_md = raw_args.iter().any(|a| a == "--md");
     let strict = raw_args.iter().any(|a| a == "--strict");
 
     let mut min_bpm: Option<f64> = None;
@@ -162,7 +163,7 @@ fn main() {
     while i < raw_args.len() {
         let a = raw_args[i].as_str();
         match a {
-            "--json" | "--csv" | "--strict" => {}
+            "--json" | "--csv" | "--md" | "--strict" => {}
             "--min-bpm" => {
                 if let Some(v) = raw_args.get(i + 1) {
                     min_bpm = v.parse::<f64>().ok();
@@ -215,6 +216,8 @@ fn main() {
                 println!("{}", serde_json::to_string_pretty(&items).unwrap());
             } else if as_csv {
                 print!("{}", format_scan_csv(&items));
+            } else if as_md {
+                print!("{}", format_scan_markdown(&items));
             } else {
                 print_scan_table(&items);
             }
