@@ -1,0 +1,23 @@
+[package]
+name = "flp-inspect-desktop"
+version = "0.4.0"
+edition = "2021"
+description = "Desktop UI for flp-inspect built with Tauri v2 and Microsoft Fluent UI"
+license = "MIT"
+
+[lib]
+name = "flp_inspect_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+flp-inspect = { path = "../.." }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

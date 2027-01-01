@@ -22,6 +22,21 @@ It parses `FLhd` and `FLdt` binary chunks directly (no Python or FL Studio insta
 cargo build --release
 ```
 
+## Desktop UI (optional)
+
+A standalone desktop app is included under `desktop/`, built with Tauri v2 and Microsoft Fluent UI v9 (`@fluentui/react-components`). It wraps the same read-only `flp-inspect` crate with four tabs:
+
+- **Inspect**: open any `.flp` or `.zip` file, view tempo/FL version/channels/plugins/sample paths, copy JSON
+- **Library**: scan a projects folder, filter by BPM range/plugin/external samples, sort, export CSV or Markdown
+- **Insights**: BPM distribution bars, FL Studio version counts, plugin usage ranking, external sample audit
+- **Diff**: compare two `.flp` or `.zip` revisions side by side
+
+```bash
+cd desktop
+npm install
+npx tauri build --no-bundle
+```
+
 ## Usage
 
 Inspect a single project file or zipped loop package:
