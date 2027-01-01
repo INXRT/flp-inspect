@@ -1,6 +1,7 @@
 use flp_inspect::{
-    diff_inspections, filter_by_bpm, filter_by_plugin, format_scan_csv, inspect_project,
-    scan_directory, summarize_plugins, FlpInspection, PluginUsageStat, ScannedProject,
+    audit_external_samples, diff_inspections, filter_by_bpm, filter_by_plugin, format_scan_csv,
+    inspect_project, scan_directory, summarize_plugins, FlpInspection, PluginUsageStat,
+    ScannedProject,
 };
 use std::env;
 use std::path::Path;
@@ -22,6 +23,7 @@ fn print_usage() {
   flp-inspect <file.flp|file.zip> [--json]
   flp-inspect scan <dir> [--min-bpm N] [--max-bpm N] [--plugin NAME] [--json|--csv]
   flp-inspect plugins <dir> [--json]
+  flp-inspect samples <dir> [--strict] [--json]
   flp-inspect diff <old.flp|zip> <new.flp|zip> [--json]
   flp-inspect check <file.flp|file.zip>"
     );
@@ -141,6 +143,7 @@ fn main() {
 
     let as_json = raw_args.iter().any(|a| a == "--json");
     let as_csv = raw_args.iter().any(|a| a == "--csv");
+    let strict = raw_args.iter().any(|a| a == "--strict");
 
     let mut min_bpm: Option<f64> = None;
     let mut max_bpm: Option<f64> = None;
@@ -150,7 +153,7 @@ fn main() {
     while i < raw_args.len() {
         let a = raw_args[i].as_str();
         match a {
-            "--json" | "--csv" => {}
+            "--json" | "--csv" | "--strict" => {}
             "--min-bpm" => {
                 if let Some(v) = raw_args.get(i + 1) {
                     min_bpm = v.parse::<f64>().ok();
@@ -217,6 +220,42 @@ fn main() {
                 println!("{}", serde_json::to_string_pretty(&stats).unwrap());
             } else {
                 print_plugin_stats(&stats, items.len());
+            }
+        }
+        "samples" => {
+            if args.len() < 2 {
+                eprintln!("error: samples requires a directory path");
+                print_usage();
+                process::exit(1);
+            }
+            let items = scan_directory(Path::new(args[1])).unwrap_or_else(|e| {
+                eprintln!("error: {}", e);
+                process::exit(1);
+            });
+            let report = audit_external_samples(&items);
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&report).unwrap());
+            } else if report.is_empty() {
+                println!("OK: 0 external sample references across {} project(s).", items.len());
+            } else {
+                for entry in &report {
+                    println!(
+                        "{} ({} external):",
+                        entry.relative_path,
+                        entry.external_samples.len()
+                    );
+                    for s in &entry.external_samples {
+                        println!("  - {}", s);
+                    }
+                }
+                println!(
+                    "\n{} of {} project(s) reference external sample paths.",
+                    report.len(),
+                    items.len()
+                );
+            }
+            if strict && !report.is_empty() {
+                process::exit(1);
             }
         }
         "diff" => {
