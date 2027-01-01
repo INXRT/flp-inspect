@@ -10,8 +10,10 @@ It parses `FLhd` and `FLdt` binary chunks directly (no Python or FL Studio insta
 - Extracts BPM, PPQ, channel count, FL version, title, and genre
 - Lists detected VST and FL stock plugins
 - Flags external sample paths that point outside the project directory
-- Recursively scans project folders (`scan`) with plain table, `--json`, or `--csv` export
+- Recursively scans project folders (`scan`) with BPM/plugin filtering, sorting, and table / `--json` / `--csv` / `--md` output
 - Ranks most-used plugins across a beat library (`plugins`)
+- Audits external sample paths across a whole folder (`samples`)
+- Computes tempo distribution stats (`bpm`) and FL Studio version counts (`versions`)
 - Diffs two `.flp` or `.zip` revisions (`diff`)
 
 ## Build
@@ -29,19 +31,34 @@ flp-inspect path/to/beat.flp
 flp-inspect path/to/beat.zip --json
 ```
 
-Scan a whole FL Studio projects directory (skips `Backup/` and unrelated `.zip` archives):
+Scan a folder of FL Studio projects (skips `Backup/` and unrelated `.zip` archives):
 
 ```bash
 flp-inspect scan "D:\FL Studio\Projects"
-flp-inspect scan "D:\FL Studio\Projects" --csv > projects.csv
-flp-inspect scan "D:\FL Studio\Projects" --json
+flp-inspect scan "D:\FL Studio\Projects" --min-bpm 120 --max-bpm 135 --sort bpm
+flp-inspect scan "D:\FL Studio\Projects" --plugin serum --csv > serum_projects.csv
+flp-inspect scan "D:\FL Studio\Projects" --md > catalog.md
 ```
 
-Rank plugins used across a projects folder:
+Rank plugins used across a project library:
 
 ```bash
 flp-inspect plugins "D:\FL Studio\Projects"
 flp-inspect plugins "D:\FL Studio\Projects" --json
+```
+
+Audit external sample paths across a directory (`--strict` exits with code `1` if any external paths are found):
+
+```bash
+flp-inspect samples "D:\FL Studio\Projects"
+flp-inspect samples "D:\FL Studio\Projects" --strict
+```
+
+Tempo distribution and FL Studio version summary:
+
+```bash
+flp-inspect bpm "D:\FL Studio\Projects"
+flp-inspect versions "D:\FL Studio\Projects"
 ```
 
 Diff two revisions:
@@ -51,7 +68,7 @@ flp-inspect diff beat_v1.flp beat_v2.flp
 flp-inspect diff beat_v1.flp beat_v2.flp --json
 ```
 
-Check for external sample paths (exits with status `1` if any sample points outside the project folder):
+Check a single project for external sample paths (exits with status `1` if any sample points outside the project folder):
 
 ```bash
 flp-inspect check path/to/beat.flp
@@ -80,7 +97,10 @@ Samples (2 total, 1 external):
 
 ```rust
 use std::path::Path;
-use flp_inspect::{diff_inspections, inspect_project, scan_directory, summarize_plugins};
+use flp_inspect::{
+    audit_external_samples, diff_inspections, filter_by_bpm, inspect_project, scan_directory,
+    summarize_bpm, summarize_plugins,
+};
 
 let a = inspect_project(Path::new("v1.flp"), None)?;
 let b = inspect_project(Path::new("v2.flp"), None)?;
@@ -89,6 +109,9 @@ println!("{}", diff.summary);
 
 let library = scan_directory(Path::new("projects"))?;
 let top_plugins = summarize_plugins(&library);
+let bpm_stats = summarize_bpm(&library);
+let external_audit = audit_external_samples(&library);
+let house = filter_by_bpm(library, Some(120.0), Some(132.0));
 ```
 
 ## Limitations
