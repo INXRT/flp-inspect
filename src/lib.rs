@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -598,6 +598,34 @@ pub fn format_scan_csv(items: &[ScannedProject]) -> String {
     out
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginUsageStat {
+    pub name: String,
+    pub project_count: usize,
+}
+
+/// Counts how many projects in `items` reference each plugin, sorted by frequency descending.
+pub fn summarize_plugins(items: &[ScannedProject]) -> Vec<PluginUsageStat> {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for item in items {
+        let unique: BTreeSet<&String> = item.inspection.plugins.iter().collect();
+        for plug in unique {
+            *counts.entry(plug.clone()).or_insert(0) += 1;
+        }
+    }
+    let mut list: Vec<PluginUsageStat> = counts
+        .into_iter()
+        .map(|(name, project_count)| PluginUsageStat { name, project_count })
+        .collect();
+    list.sort_by(|a, b| {
+        b.project_count
+            .cmp(&a.project_count)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    list
+}
+
 pub fn diff_inspections(old: &FlpInspection, new: &FlpInspection) -> FlpDiff {
     let old_samples: BTreeSet<String> = old.samples.iter().map(|s| s.file_name.clone()).collect();
     let new_samples: BTreeSet<String> = new.samples.iter().map(|s| s.file_name.clone()).collect();
@@ -777,6 +805,23 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert!(lines[0].starts_with("relative_path,format,"));
         assert!(lines[1].starts_with("\"Night, Mix.flp\",flp,,126.00,96,12,"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn summarizes_plugin_usage_across_projects() {
+        let tmp = std::env::temp_dir().join("flp_inspect_plugins_test");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("a.flp"), make_synthetic_flp(120000, "Serum", None)).unwrap();
+        fs::write(tmp.join("b.flp"), make_synthetic_flp(122000, "Serum", None)).unwrap();
+        fs::write(tmp.join("c.flp"), make_synthetic_flp(128000, "Vital", None)).unwrap();
+
+        let scanned = scan_directory(&tmp).unwrap();
+        let stats = summarize_plugins(&scanned);
+        assert_eq!(stats[0], PluginUsageStat { name: "Serum".into(), project_count: 2 });
+        assert_eq!(stats[1], PluginUsageStat { name: "Vital".into(), project_count: 1 });
 
         let _ = fs::remove_dir_all(&tmp);
     }
