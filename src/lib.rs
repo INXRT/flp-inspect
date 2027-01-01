@@ -864,6 +864,30 @@ pub fn sort_scanned_projects(items: &mut [ScannedProject], by: &str) {
     }
 }
 
+/// Formats scanned projects as a GitHub-flavored Markdown table.
+pub fn format_scan_markdown(items: &[ScannedProject]) -> String {
+    let mut out = String::from(
+        "| Project | Format | BPM | Plugins | External WAVs |\n|---|---|---:|---:|---:|\n",
+    );
+    for item in items {
+        let info = &item.inspection;
+        let path = item.relative_path.replace('|', "\\|");
+        let bpm = info
+            .bpm
+            .map(|b| format!("{:.1}", b))
+            .unwrap_or_else(|| "-".to_string());
+        out.push_str(&format!(
+            "| `{}` | {} | {} | {} | {} |\n",
+            path,
+            info.project_format,
+            bpm,
+            info.plugins.len(),
+            info.external_sample_count
+        ));
+    }
+    out
+}
+
 pub fn diff_inspections(old: &FlpInspection, new: &FlpInspection) -> FlpDiff {
     let old_samples: BTreeSet<String> = old.samples.iter().map(|s| s.file_name.clone()).collect();
     let new_samples: BTreeSet<String> = new.samples.iter().map(|s| s.file_name.clone()).collect();
@@ -1206,6 +1230,21 @@ mod tests {
         assert!(info.plugins.iter().any(|x| x == "Zenology"));
         assert!(info.plugins.iter().any(|x| x == "HalfTime"));
         assert!(info.plugins.iter().any(|x| x == "Fruity Soft Clipper"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn formats_scan_results_as_markdown_table() {
+        let tmp = std::env::temp_dir().join("flp_inspect_md_test");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("club.flp"), make_synthetic_flp(128000, "Serum", None)).unwrap();
+
+        let scanned = scan_directory(&tmp).unwrap();
+        let md = format_scan_markdown(&scanned);
+        assert!(md.starts_with("| Project | Format | BPM | Plugins | External WAVs |"));
+        assert!(md.contains("| `club.flp` | flp | 128.0 | 1 | 0 |"));
 
         let _ = fs::remove_dir_all(&tmp);
     }
