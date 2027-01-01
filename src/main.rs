@@ -1,7 +1,7 @@
 use flp_inspect::{
     audit_external_samples, diff_inspections, filter_by_bpm, filter_by_plugin, format_scan_csv,
-    inspect_project, scan_directory, summarize_bpm, summarize_plugins, FlpInspection,
-    PluginUsageStat, ScannedProject,
+    inspect_project, scan_directory, summarize_bpm, summarize_fl_versions, summarize_plugins,
+    FlpInspection, PluginUsageStat, ScannedProject,
 };
 use std::env;
 use std::path::Path;
@@ -25,6 +25,7 @@ fn print_usage() {
   flp-inspect plugins <dir> [--json]
   flp-inspect samples <dir> [--strict] [--json]
   flp-inspect bpm <dir> [--json]
+  flp-inspect versions <dir> [--json]
   flp-inspect diff <old.flp|zip> <new.flp|zip> [--json]
   flp-inspect check <file.flp|file.zip>"
     );
@@ -289,6 +290,29 @@ fn main() {
                 for bucket in &summary.buckets {
                     let bar = "#".repeat(bucket.count.min(32));
                     println!("  {:<8} {:>4}  {}", bucket.label, bucket.count, bar);
+                }
+            }
+        }
+        "versions" => {
+            if args.len() < 2 {
+                eprintln!("error: versions requires a directory path");
+                print_usage();
+                process::exit(1);
+            }
+            let items = scan_directory(Path::new(args[1])).unwrap_or_else(|e| {
+                eprintln!("error: {}", e);
+                process::exit(1);
+            });
+            let stats = summarize_fl_versions(&items);
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&stats).unwrap());
+            } else if stats.is_empty() {
+                println!("No projects found.");
+            } else {
+                println!("{:<24}  {:>8}", "FL VERSION", "PROJECTS");
+                println!("{}", "-".repeat(34));
+                for s in &stats {
+                    println!("{:<24}  {:>8}", s.fl_version, s.project_count);
                 }
             }
         }
