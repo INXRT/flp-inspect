@@ -781,6 +781,39 @@ pub fn summarize_bpm(items: &[ScannedProject]) -> BpmSummary {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FlVersionStat {
+    pub fl_version: String,
+    pub project_count: usize,
+}
+
+/// Groups scanned projects by FL Studio version string, sorted by frequency descending.
+pub fn summarize_fl_versions(items: &[ScannedProject]) -> Vec<FlVersionStat> {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for item in items {
+        let ver = item
+            .inspection
+            .fl_version
+            .clone()
+            .unwrap_or_else(|| "unknown".to_string());
+        *counts.entry(ver).or_insert(0) += 1;
+    }
+    let mut list: Vec<FlVersionStat> = counts
+        .into_iter()
+        .map(|(fl_version, project_count)| FlVersionStat {
+            fl_version,
+            project_count,
+        })
+        .collect();
+    list.sort_by(|a, b| {
+        b.project_count
+            .cmp(&a.project_count)
+            .then_with(|| a.fl_version.cmp(&b.fl_version))
+    });
+    list
+}
+
 pub fn diff_inspections(old: &FlpInspection, new: &FlpInspection) -> FlpDiff {
     let old_samples: BTreeSet<String> = old.samples.iter().map(|s| s.file_name.clone()).collect();
     let new_samples: BTreeSet<String> = new.samples.iter().map(|s| s.file_name.clone()).collect();
@@ -1052,6 +1085,43 @@ mod tests {
         assert_eq!(summary.min_bpm, Some(100.0));
         assert_eq!(summary.max_bpm, Some(144.0));
         assert_eq!(summary.median_bpm, Some(128.0));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn summarizes_fl_studio_versions() {
+        let make_with_ver = |ver: &str| {
+            let mut events = Vec::new();
+            let mut vbytes = ver.as_bytes().to_vec();
+            vbytes.push(0);
+            events.push(199u8);
+            events.push(vbytes.len() as u8);
+            events.extend_from_slice(&vbytes);
+
+            let mut out = Vec::new();
+            out.extend_from_slice(b"FLhd");
+            out.extend_from_slice(&6u32.to_le_bytes());
+            out.extend_from_slice(&0i16.to_le_bytes());
+            out.extend_from_slice(&4u16.to_le_bytes());
+            out.extend_from_slice(&96u16.to_le_bytes());
+            out.extend_from_slice(b"FLdt");
+            out.extend_from_slice(&(events.len() as u32).to_le_bytes());
+            out.extend_from_slice(&events);
+            out
+        };
+
+        let tmp = std::env::temp_dir().join("flp_inspect_versions_test");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("a.flp"), make_with_ver("24.2.1")).unwrap();
+        fs::write(tmp.join("b.flp"), make_with_ver("24.2.1")).unwrap();
+        fs::write(tmp.join("c.flp"), make_with_ver("21.2.3")).unwrap();
+
+        let scanned = scan_directory(&tmp).unwrap();
+        let stats = summarize_fl_versions(&scanned);
+        assert_eq!(stats[0], FlVersionStat { fl_version: "24.2.1".into(), project_count: 2 });
+        assert_eq!(stats[1], FlVersionStat { fl_version: "21.2.3".into(), project_count: 1 });
 
         let _ = fs::remove_dir_all(&tmp);
     }
