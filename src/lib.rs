@@ -707,6 +707,80 @@ pub fn audit_external_samples(items: &[ScannedProject]) -> Vec<ExternalSampleAud
         .collect()
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BpmBucket {
+    pub label: String,
+    pub count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BpmSummary {
+    pub counted_projects: usize,
+    pub min_bpm: Option<f64>,
+    pub max_bpm: Option<f64>,
+    pub mean_bpm: Option<f64>,
+    pub median_bpm: Option<f64>,
+    pub buckets: Vec<BpmBucket>,
+}
+
+/// Computes tempo distribution metrics (min, max, mean, median, and tempo buckets) across projects.
+pub fn summarize_bpm(items: &[ScannedProject]) -> BpmSummary {
+    let mut bpms: Vec<f64> = items.iter().filter_map(|i| i.inspection.bpm).collect();
+    bpms.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+
+    if bpms.is_empty() {
+        return BpmSummary {
+            counted_projects: 0,
+            min_bpm: None,
+            max_bpm: None,
+            mean_bpm: None,
+            median_bpm: None,
+            buckets: Vec::new(),
+        };
+    }
+
+    let n = bpms.len();
+    let min_bpm = Some(bpms[0]);
+    let max_bpm = Some(bpms[n - 1]);
+    let mean = bpms.iter().sum::<f64>() / (n as f64);
+    let median = if n % 2 == 1 {
+        bpms[n / 2]
+    } else {
+        (bpms[n / 2 - 1] + bpms[n / 2]) / 2.0
+    };
+
+    let ranges = [
+        ("< 90", 0.0, 90.0),
+        ("90-109", 90.0, 110.0),
+        ("110-129", 110.0, 130.0),
+        ("130-149", 130.0, 150.0),
+        ("150-169", 150.0, 170.0),
+        ("170+", 170.0, f64::INFINITY),
+    ];
+
+    let buckets = ranges
+        .iter()
+        .map(|(label, lo, hi)| {
+            let count = bpms.iter().filter(|&&b| b >= *lo && b < *hi).count();
+            BpmBucket {
+                label: (*label).to_string(),
+                count,
+            }
+        })
+        .collect();
+
+    BpmSummary {
+        counted_projects: n,
+        min_bpm,
+        max_bpm,
+        mean_bpm: Some((mean * 100.0).round() / 100.0),
+        median_bpm: Some((median * 100.0).round() / 100.0),
+        buckets,
+    }
+}
+
 pub fn diff_inspections(old: &FlpInspection, new: &FlpInspection) -> FlpDiff {
     let old_samples: BTreeSet<String> = old.samples.iter().map(|s| s.file_name.clone()).collect();
     let new_samples: BTreeSet<String> = new.samples.iter().map(|s| s.file_name.clone()).collect();
@@ -959,6 +1033,25 @@ mod tests {
         assert_eq!(report.len(), 1);
         assert_eq!(report[0].relative_path, "risky.flp");
         assert_eq!(report[0].external_samples.len(), 1);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn summarizes_bpm_distribution() {
+        let tmp = std::env::temp_dir().join("flp_inspect_bpm_stats_test");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("a.flp"), make_synthetic_flp(100000, "Serum", None)).unwrap();
+        fs::write(tmp.join("b.flp"), make_synthetic_flp(128000, "Serum", None)).unwrap();
+        fs::write(tmp.join("c.flp"), make_synthetic_flp(144000, "Serum", None)).unwrap();
+
+        let scanned = scan_directory(&tmp).unwrap();
+        let summary = summarize_bpm(&scanned);
+        assert_eq!(summary.counted_projects, 3);
+        assert_eq!(summary.min_bpm, Some(100.0));
+        assert_eq!(summary.max_bpm, Some(144.0));
+        assert_eq!(summary.median_bpm, Some(128.0));
 
         let _ = fs::remove_dir_all(&tmp);
     }
