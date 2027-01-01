@@ -1,7 +1,8 @@
 use flp_inspect::{
-    audit_external_samples, diff_inspections, filter_by_bpm, filter_by_plugin, format_scan_csv,
-    format_scan_markdown, inspect_project, scan_directory, sort_scanned_projects, summarize_bpm,
-    summarize_fl_versions, summarize_plugins, FlpInspection, PluginUsageStat, ScannedProject,
+    audit_external_samples, diff_inspections, filter_by_bpm, filter_by_external_only,
+    filter_by_plugin, format_scan_csv, format_scan_markdown, inspect_project, scan_directory,
+    sort_scanned_projects, summarize_bpm, summarize_fl_versions, summarize_plugins, FlpInspection,
+    PluginUsageStat, ScannedProject,
 };
 use std::env;
 use std::path::Path;
@@ -21,7 +22,7 @@ fn print_usage() {
     eprintln!(
         "Usage:
   flp-inspect <file.flp|file.zip> [--json]
-  flp-inspect scan <dir> [--min-bpm N] [--max-bpm N] [--plugin NAME] [--sort KEY] [--json|--csv|--md]
+  flp-inspect scan <dir> [--min-bpm N] [--max-bpm N] [--plugin NAME] [--ext-only] [--sort KEY] [--json|--csv|--md]
   flp-inspect plugins <dir> [--json]
   flp-inspect samples <dir> [--strict] [--json]
   flp-inspect bpm <dir> [--json]
@@ -153,6 +154,7 @@ fn main() {
     let as_csv = raw_args.iter().any(|a| a == "--csv");
     let as_md = raw_args.iter().any(|a| a == "--md");
     let strict = raw_args.iter().any(|a| a == "--strict");
+    let ext_only = raw_args.iter().any(|a| a == "--ext-only");
 
     let mut min_bpm: Option<f64> = None;
     let mut max_bpm: Option<f64> = None;
@@ -163,7 +165,7 @@ fn main() {
     while i < raw_args.len() {
         let a = raw_args[i].as_str();
         match a {
-            "--json" | "--csv" | "--md" | "--strict" => {}
+            "--json" | "--csv" | "--md" | "--strict" | "--ext-only" => {}
             "--min-bpm" => {
                 if let Some(v) = raw_args.get(i + 1) {
                     min_bpm = v.parse::<f64>().ok();
@@ -210,7 +212,8 @@ fn main() {
                 process::exit(1);
             });
             let items = filter_by_bpm(items, min_bpm, max_bpm);
-            let mut items = filter_by_plugin(items, plugin_query.as_deref());
+            let items = filter_by_plugin(items, plugin_query.as_deref());
+            let mut items = filter_by_external_only(items, ext_only);
             sort_scanned_projects(&mut items, &sort_by);
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&items).unwrap());
@@ -233,7 +236,8 @@ fn main() {
                 process::exit(1);
             });
             let items = filter_by_bpm(items, min_bpm, max_bpm);
-            let mut items = filter_by_plugin(items, plugin_query.as_deref());
+            let items = filter_by_plugin(items, plugin_query.as_deref());
+            let mut items = filter_by_external_only(items, ext_only);
             sort_scanned_projects(&mut items, &sort_by);
             let stats = summarize_plugins(&items);
             if as_json {
