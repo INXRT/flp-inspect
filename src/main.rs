@@ -27,7 +27,8 @@ fn print_usage() {
   flp-inspect bpm <dir> [--json]
   flp-inspect versions <dir> [--json]
   flp-inspect diff <old.flp|zip> <new.flp|zip> [--json]
-  flp-inspect check <file.flp|file.zip>"
+  flp-inspect check <file.flp|file.zip>
+  flp-inspect --version"
     );
 }
 
@@ -138,6 +139,11 @@ fn print_inspection(info: &FlpInspection) {
 
 fn main() {
     let raw_args: Vec<String> = env::args().skip(1).collect();
+    if raw_args.iter().any(|a| a == "-V" || a == "--version") {
+        println!("flp-inspect {}", env!("CARGO_PKG_VERSION"));
+        process::exit(0);
+    }
+
     if raw_args.is_empty() || raw_args.iter().any(|a| a == "-h" || a == "--help") {
         print_usage();
         process::exit(if raw_args.is_empty() { 1 } else { 0 });

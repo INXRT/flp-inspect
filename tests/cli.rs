@@ -87,3 +87,12 @@ fn cli_check_exits_nonzero_on_external_sample() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cli_prints_package_version() {
+    let bin = env!("CARGO_BIN_EXE_flp-inspect");
+    let out = Command::new(bin).arg("--version").output().unwrap();
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.trim().starts_with("flp-inspect "));
+}
