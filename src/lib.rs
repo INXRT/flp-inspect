@@ -565,6 +565,39 @@ pub fn scan_directory(root: &Path) -> Result<Vec<ScannedProject>, String> {
     Ok(results)
 }
 
+fn csv_escape(field: &str) -> String {
+    if field.contains(',') || field.contains('"') || field.contains('\n') || field.contains('\r') {
+        format!("\"{}\"", field.replace('"', "\"\""))
+    } else {
+        field.to_string()
+    }
+}
+
+/// Formats a list of scanned FL Studio projects as RFC-4180 CSV.
+pub fn format_scan_csv(items: &[ScannedProject]) -> String {
+    let mut out = String::from(
+        "relative_path,format,fl_version,bpm,ppq,channels,plugin_count,sample_count,external_samples,plugins\n",
+    );
+    for item in items {
+        let info = &item.inspection;
+        let row = [
+            csv_escape(&item.relative_path),
+            csv_escape(&info.project_format),
+            csv_escape(info.fl_version.as_deref().unwrap_or("")),
+            info.bpm.map(|b| format!("{:.2}", b)).unwrap_or_default(),
+            info.ppq.map(|p| p.to_string()).unwrap_or_default(),
+            info.channel_count.map(|c| c.to_string()).unwrap_or_default(),
+            info.plugins.len().to_string(),
+            info.samples.len().to_string(),
+            info.external_sample_count.to_string(),
+            csv_escape(&info.plugins.join("; ")),
+        ];
+        out.push_str(&row.join(","));
+        out.push('\n');
+    }
+    out
+}
+
 pub fn diff_inspections(old: &FlpInspection, new: &FlpInspection) -> FlpDiff {
     let old_samples: BTreeSet<String> = old.samples.iter().map(|s| s.file_name.clone()).collect();
     let new_samples: BTreeSet<String> = new.samples.iter().map(|s| s.file_name.clone()).collect();
@@ -727,6 +760,23 @@ mod tests {
         assert_eq!(scanned.len(), 1);
         assert_eq!(scanned[0].relative_path, "ProjectA/beat.flp");
         assert_eq!(scanned[0].inspection.bpm, Some(140.0));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn formats_scan_results_as_escaped_csv() {
+        let tmp = std::env::temp_dir().join("flp_inspect_csv_test");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("Night, Mix.flp"), make_synthetic_flp(126000, "Serum", None)).unwrap();
+
+        let scanned = scan_directory(&tmp).unwrap();
+        let csv = format_scan_csv(&scanned);
+        let lines: Vec<&str> = csv.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].starts_with("relative_path,format,"));
+        assert!(lines[1].starts_with("\"Night, Mix.flp\",flp,,126.00,96,12,"));
 
         let _ = fs::remove_dir_all(&tmp);
     }
