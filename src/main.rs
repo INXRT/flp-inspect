@@ -1,4 +1,7 @@
-use flp_inspect::{diff_inspections, inspect_project, scan_directory, FlpInspection, ScannedProject};
+use flp_inspect::{
+    diff_inspections, format_scan_csv, inspect_project, scan_directory, FlpInspection,
+    ScannedProject,
+};
 use std::env;
 use std::path::Path;
 use std::process;
@@ -17,7 +20,7 @@ fn print_usage() {
     eprintln!(
         "Usage:
   flp-inspect <file.flp|file.zip> [--json]
-  flp-inspect scan <dir> [--json]
+  flp-inspect scan <dir> [--json|--csv]
   flp-inspect diff <old.flp|zip> <new.flp|zip> [--json]
   flp-inspect check <file.flp|file.zip>"
     );
@@ -114,10 +117,11 @@ fn main() {
     }
 
     let as_json = raw_args.iter().any(|a| a == "--json");
+    let as_csv = raw_args.iter().any(|a| a == "--csv");
     let args: Vec<&str> = raw_args
         .iter()
         .map(|s| s.as_str())
-        .filter(|&a| a != "--json")
+        .filter(|&a| a != "--json" && a != "--csv")
         .collect();
 
     if args.is_empty() {
@@ -138,6 +142,8 @@ fn main() {
             });
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&items).unwrap());
+            } else if as_csv {
+                print!("{}", format_scan_csv(&items));
             } else {
                 print_scan_table(&items);
             }
