@@ -1,6 +1,6 @@
 use flp_inspect::{
-    diff_inspections, format_scan_csv, inspect_project, scan_directory, summarize_plugins,
-    FlpInspection, PluginUsageStat, ScannedProject,
+    diff_inspections, filter_by_bpm, format_scan_csv, inspect_project, scan_directory,
+    summarize_plugins, FlpInspection, PluginUsageStat, ScannedProject,
 };
 use std::env;
 use std::path::Path;
@@ -20,7 +20,7 @@ fn print_usage() {
     eprintln!(
         "Usage:
   flp-inspect <file.flp|file.zip> [--json]
-  flp-inspect scan <dir> [--json|--csv]
+  flp-inspect scan <dir> [--min-bpm N] [--max-bpm N] [--json|--csv]
   flp-inspect plugins <dir> [--json]
   flp-inspect diff <old.flp|zip> <new.flp|zip> [--json]
   flp-inspect check <file.flp|file.zip>"
@@ -141,11 +141,31 @@ fn main() {
 
     let as_json = raw_args.iter().any(|a| a == "--json");
     let as_csv = raw_args.iter().any(|a| a == "--csv");
-    let args: Vec<&str> = raw_args
-        .iter()
-        .map(|s| s.as_str())
-        .filter(|&a| a != "--json" && a != "--csv")
-        .collect();
+
+    let mut min_bpm: Option<f64> = None;
+    let mut max_bpm: Option<f64> = None;
+    let mut args: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < raw_args.len() {
+        let a = raw_args[i].as_str();
+        match a {
+            "--json" | "--csv" => {}
+            "--min-bpm" => {
+                if let Some(v) = raw_args.get(i + 1) {
+                    min_bpm = v.parse::<f64>().ok();
+                    i += 1;
+                }
+            }
+            "--max-bpm" => {
+                if let Some(v) = raw_args.get(i + 1) {
+                    max_bpm = v.parse::<f64>().ok();
+                    i += 1;
+                }
+            }
+            _ => args.push(a),
+        }
+        i += 1;
+    }
 
     if args.is_empty() {
         print_usage();
@@ -163,6 +183,7 @@ fn main() {
                 eprintln!("error: {}", e);
                 process::exit(1);
             });
+            let items = filter_by_bpm(items, min_bpm, max_bpm);
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&items).unwrap());
             } else if as_csv {
@@ -181,6 +202,7 @@ fn main() {
                 eprintln!("error: {}", e);
                 process::exit(1);
             });
+            let items = filter_by_bpm(items, min_bpm, max_bpm);
             let stats = summarize_plugins(&items);
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&stats).unwrap());
