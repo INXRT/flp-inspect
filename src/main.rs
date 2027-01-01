@@ -1,6 +1,6 @@
 use flp_inspect::{
-    diff_inspections, format_scan_csv, inspect_project, scan_directory, FlpInspection,
-    ScannedProject,
+    diff_inspections, format_scan_csv, inspect_project, scan_directory, summarize_plugins,
+    FlpInspection, PluginUsageStat, ScannedProject,
 };
 use std::env;
 use std::path::Path;
@@ -21,8 +21,31 @@ fn print_usage() {
         "Usage:
   flp-inspect <file.flp|file.zip> [--json]
   flp-inspect scan <dir> [--json|--csv]
+  flp-inspect plugins <dir> [--json]
   flp-inspect diff <old.flp|zip> <new.flp|zip> [--json]
   flp-inspect check <file.flp|file.zip>"
+    );
+}
+
+fn print_plugin_stats(stats: &[PluginUsageStat], total_projects: usize) {
+    if stats.is_empty() {
+        println!("No plugins detected across {} project(s).", total_projects);
+        return;
+    }
+    println!("{:<32}  {:>8}  {:>7}", "PLUGIN", "PROJECTS", "SHARE");
+    println!("{}", "-".repeat(51));
+    for stat in stats {
+        let pct = if total_projects > 0 {
+            (stat.project_count as f64 / total_projects as f64) * 100.0
+        } else {
+            0.0
+        };
+        println!("{:<32}  {:>8}  {:>6.1}%", stat.name, stat.project_count, pct);
+    }
+    println!(
+        "\n{} unique plugin(s) across {} project(s)",
+        stats.len(),
+        total_projects
     );
 }
 
@@ -146,6 +169,23 @@ fn main() {
                 print!("{}", format_scan_csv(&items));
             } else {
                 print_scan_table(&items);
+            }
+        }
+        "plugins" => {
+            if args.len() < 2 {
+                eprintln!("error: plugins requires a directory path");
+                print_usage();
+                process::exit(1);
+            }
+            let items = scan_directory(Path::new(args[1])).unwrap_or_else(|e| {
+                eprintln!("error: {}", e);
+                process::exit(1);
+            });
+            let stats = summarize_plugins(&items);
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&stats).unwrap());
+            } else {
+                print_plugin_stats(&stats, items.len());
             }
         }
         "diff" => {
