@@ -676,6 +676,37 @@ pub fn filter_by_plugin(items: Vec<ScannedProject>, query: Option<&str>) -> Vec<
         .collect()
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalSampleAuditItem {
+    pub relative_path: String,
+    pub external_samples: Vec<String>,
+}
+
+/// Returns every project in `items` that references at least one external sample path.
+pub fn audit_external_samples(items: &[ScannedProject]) -> Vec<ExternalSampleAuditItem> {
+    items
+        .iter()
+        .filter_map(|item| {
+            let ext: Vec<String> = item
+                .inspection
+                .samples
+                .iter()
+                .filter(|s| s.is_external)
+                .map(|s| s.raw_path.clone())
+                .collect();
+            if ext.is_empty() {
+                None
+            } else {
+                Some(ExternalSampleAuditItem {
+                    relative_path: item.relative_path.clone(),
+                    external_samples: ext,
+                })
+            }
+        })
+        .collect()
+}
+
 pub fn diff_inspections(old: &FlpInspection, new: &FlpInspection) -> FlpDiff {
     let old_samples: BTreeSet<String> = old.samples.iter().map(|s| s.file_name.clone()).collect();
     let new_samples: BTreeSet<String> = new.samples.iter().map(|s| s.file_name.clone()).collect();
@@ -905,6 +936,29 @@ mod tests {
         let matched = filter_by_plugin(scanned, Some("pro-q"));
         assert_eq!(matched.len(), 1);
         assert_eq!(matched[0].relative_path, "a.flp");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn audits_external_samples_across_folder() {
+        let tmp = std::env::temp_dir().join("flp_inspect_audit_test");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let ext = if cfg!(windows) {
+            r"C:\Outside\Downloads\Kick.wav"
+        } else {
+            "/outside/downloads/kick.wav"
+        };
+        fs::write(tmp.join("clean.flp"), make_synthetic_flp(128000, "Serum", Some("Samples/Hat.wav"))).unwrap();
+        fs::write(tmp.join("risky.flp"), make_synthetic_flp(128000, "Serum", Some(ext))).unwrap();
+
+        let scanned = scan_directory(&tmp).unwrap();
+        let report = audit_external_samples(&scanned);
+        assert_eq!(report.len(), 1);
+        assert_eq!(report[0].relative_path, "risky.flp");
+        assert_eq!(report[0].external_samples.len(), 1);
 
         let _ = fs::remove_dir_all(&tmp);
     }
