@@ -96,3 +96,36 @@ fn cli_prints_package_version() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.trim().starts_with("flp-inspect "));
 }
+
+#[test]
+fn cli_bpm_json_and_scan_markdown_sort() {
+    let bin = env!("CARGO_BIN_EXE_flp-inspect");
+    let dir = std::env::temp_dir().join(format!("flp_inspect_v04_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    fs::write(dir.join("slow.flp"), synthetic_flp(92000, "Vital", None)).unwrap();
+    fs::write(dir.join("fast.flp"), synthetic_flp(148000, "Serum", None)).unwrap();
+
+    let md_out = Command::new(bin)
+        .args(["scan", dir.to_str().unwrap(), "--sort", "bpm", "--md"])
+        .output()
+        .unwrap();
+    assert!(md_out.status.success());
+    let md = String::from_utf8_lossy(&md_out.stdout);
+    let fast_pos = md.find("fast.flp").unwrap();
+    let slow_pos = md.find("slow.flp").unwrap();
+    assert!(fast_pos < slow_pos);
+
+    let bpm_out = Command::new(bin)
+        .args(["bpm", dir.to_str().unwrap(), "--json"])
+        .output()
+        .unwrap();
+    assert!(bpm_out.status.success());
+    let bpm_json = String::from_utf8_lossy(&bpm_out.stdout);
+    assert!(bpm_json.contains("\"countedProjects\": 2"));
+    assert!(bpm_json.contains("\"minBpm\": 92.0"));
+    assert!(bpm_json.contains("\"maxBpm\": 148.0"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
