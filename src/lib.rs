@@ -656,6 +656,26 @@ pub fn filter_by_bpm(
         .collect()
 }
 
+/// Filters scanned projects to those referencing a plugin matching `query` (case-insensitive substring).
+pub fn filter_by_plugin(items: Vec<ScannedProject>, query: Option<&str>) -> Vec<ScannedProject> {
+    let Some(raw) = query else {
+        return items;
+    };
+    let needle = raw.trim().to_lowercase();
+    if needle.is_empty() {
+        return items;
+    }
+    items
+        .into_iter()
+        .filter(|item| {
+            item.inspection
+                .plugins
+                .iter()
+                .any(|p| p.to_lowercase().contains(&needle))
+        })
+        .collect()
+}
+
 pub fn diff_inspections(old: &FlpInspection, new: &FlpInspection) -> FlpDiff {
     let old_samples: BTreeSet<String> = old.samples.iter().map(|s| s.file_name.clone()).collect();
     let new_samples: BTreeSet<String> = new.samples.iter().map(|s| s.file_name.clone()).collect();
@@ -869,6 +889,22 @@ mod tests {
         let filtered = filter_by_bpm(scanned, Some(120.0), Some(135.0));
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].relative_path, "house.flp");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn filters_projects_by_plugin_name() {
+        let tmp = std::env::temp_dir().join("flp_inspect_plugin_filter_test");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("a.flp"), make_synthetic_flp(128000, "FabFilter Pro-Q 4", None)).unwrap();
+        fs::write(tmp.join("b.flp"), make_synthetic_flp(128000, "Vital", None)).unwrap();
+
+        let scanned = scan_directory(&tmp).unwrap();
+        let matched = filter_by_plugin(scanned, Some("pro-q"));
+        assert_eq!(matched.len(), 1);
+        assert_eq!(matched[0].relative_path, "a.flp");
 
         let _ = fs::remove_dir_all(&tmp);
     }

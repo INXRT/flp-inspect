@@ -1,6 +1,6 @@
 use flp_inspect::{
-    diff_inspections, filter_by_bpm, format_scan_csv, inspect_project, scan_directory,
-    summarize_plugins, FlpInspection, PluginUsageStat, ScannedProject,
+    diff_inspections, filter_by_bpm, filter_by_plugin, format_scan_csv, inspect_project,
+    scan_directory, summarize_plugins, FlpInspection, PluginUsageStat, ScannedProject,
 };
 use std::env;
 use std::path::Path;
@@ -20,7 +20,7 @@ fn print_usage() {
     eprintln!(
         "Usage:
   flp-inspect <file.flp|file.zip> [--json]
-  flp-inspect scan <dir> [--min-bpm N] [--max-bpm N] [--json|--csv]
+  flp-inspect scan <dir> [--min-bpm N] [--max-bpm N] [--plugin NAME] [--json|--csv]
   flp-inspect plugins <dir> [--json]
   flp-inspect diff <old.flp|zip> <new.flp|zip> [--json]
   flp-inspect check <file.flp|file.zip>"
@@ -144,6 +144,7 @@ fn main() {
 
     let mut min_bpm: Option<f64> = None;
     let mut max_bpm: Option<f64> = None;
+    let mut plugin_query: Option<String> = None;
     let mut args: Vec<&str> = Vec::new();
     let mut i = 0;
     while i < raw_args.len() {
@@ -159,6 +160,12 @@ fn main() {
             "--max-bpm" => {
                 if let Some(v) = raw_args.get(i + 1) {
                     max_bpm = v.parse::<f64>().ok();
+                    i += 1;
+                }
+            }
+            "--plugin" => {
+                if let Some(v) = raw_args.get(i + 1) {
+                    plugin_query = Some(v.clone());
                     i += 1;
                 }
             }
@@ -184,6 +191,7 @@ fn main() {
                 process::exit(1);
             });
             let items = filter_by_bpm(items, min_bpm, max_bpm);
+            let items = filter_by_plugin(items, plugin_query.as_deref());
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&items).unwrap());
             } else if as_csv {
@@ -203,6 +211,7 @@ fn main() {
                 process::exit(1);
             });
             let items = filter_by_bpm(items, min_bpm, max_bpm);
+            let items = filter_by_plugin(items, plugin_query.as_deref());
             let stats = summarize_plugins(&items);
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&stats).unwrap());
