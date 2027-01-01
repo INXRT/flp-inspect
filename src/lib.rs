@@ -626,6 +626,36 @@ pub fn summarize_plugins(items: &[ScannedProject]) -> Vec<PluginUsageStat> {
     list
 }
 
+/// Filters scanned projects to those within an optional inclusive `[min_bpm, max_bpm]` tempo range.
+pub fn filter_by_bpm(
+    items: Vec<ScannedProject>,
+    min_bpm: Option<f64>,
+    max_bpm: Option<f64>,
+) -> Vec<ScannedProject> {
+    if min_bpm.is_none() && max_bpm.is_none() {
+        return items;
+    }
+    items
+        .into_iter()
+        .filter(|item| {
+            let Some(bpm) = item.inspection.bpm else {
+                return false;
+            };
+            if let Some(lo) = min_bpm {
+                if bpm < lo {
+                    return false;
+                }
+            }
+            if let Some(hi) = max_bpm {
+                if bpm > hi {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect()
+}
+
 pub fn diff_inspections(old: &FlpInspection, new: &FlpInspection) -> FlpDiff {
     let old_samples: BTreeSet<String> = old.samples.iter().map(|s| s.file_name.clone()).collect();
     let new_samples: BTreeSet<String> = new.samples.iter().map(|s| s.file_name.clone()).collect();
@@ -822,6 +852,23 @@ mod tests {
         let stats = summarize_plugins(&scanned);
         assert_eq!(stats[0], PluginUsageStat { name: "Serum".into(), project_count: 2 });
         assert_eq!(stats[1], PluginUsageStat { name: "Vital".into(), project_count: 1 });
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn filters_projects_by_bpm_range() {
+        let tmp = std::env::temp_dir().join("flp_inspect_bpm_filter_test");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("slow.flp"), make_synthetic_flp(88000, "Serum", None)).unwrap();
+        fs::write(tmp.join("house.flp"), make_synthetic_flp(126000, "Serum", None)).unwrap();
+        fs::write(tmp.join("dnb.flp"), make_synthetic_flp(174000, "Serum", None)).unwrap();
+
+        let scanned = scan_directory(&tmp).unwrap();
+        let filtered = filter_by_bpm(scanned, Some(120.0), Some(135.0));
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].relative_path, "house.flp");
 
         let _ = fs::remove_dir_all(&tmp);
     }
