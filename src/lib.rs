@@ -888,6 +888,17 @@ pub fn format_scan_markdown(items: &[ScannedProject]) -> String {
     out
 }
 
+/// Filters scanned projects to those referencing at least one external sample path.
+pub fn filter_by_external_only(items: Vec<ScannedProject>, ext_only: bool) -> Vec<ScannedProject> {
+    if !ext_only {
+        return items;
+    }
+    items
+        .into_iter()
+        .filter(|item| item.inspection.external_sample_count > 0)
+        .collect()
+}
+
 pub fn diff_inspections(old: &FlpInspection, new: &FlpInspection) -> FlpDiff {
     let old_samples: BTreeSet<String> = old.samples.iter().map(|s| s.file_name.clone()).collect();
     let new_samples: BTreeSet<String> = new.samples.iter().map(|s| s.file_name.clone()).collect();
@@ -1245,6 +1256,28 @@ mod tests {
         let md = format_scan_markdown(&scanned);
         assert!(md.starts_with("| Project | Format | BPM | Plugins | External WAVs |"));
         assert!(md.contains("| `club.flp` | flp | 128.0 | 1 | 0 |"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn filters_projects_with_external_samples_only() {
+        let tmp = std::env::temp_dir().join("flp_inspect_ext_only_test");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let ext = if cfg!(windows) {
+            r"C:\Outside\Downloads\Clap.wav"
+        } else {
+            "/outside/downloads/clap.wav"
+        };
+        fs::write(tmp.join("clean.flp"), make_synthetic_flp(128000, "Serum", Some("Samples/Kick.wav"))).unwrap();
+        fs::write(tmp.join("ext.flp"), make_synthetic_flp(128000, "Serum", Some(ext))).unwrap();
+
+        let scanned = scan_directory(&tmp).unwrap();
+        let kept = filter_by_external_only(scanned, true);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].relative_path, "ext.flp");
 
         let _ = fs::remove_dir_all(&tmp);
     }
