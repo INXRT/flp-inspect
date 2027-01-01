@@ -814,6 +814,33 @@ pub fn summarize_fl_versions(items: &[ScannedProject]) -> Vec<FlVersionStat> {
     list
 }
 
+/// Sorts scanned projects by `"name"`, `"bpm"`, `"size"`, or `"plugins"`.
+pub fn sort_scanned_projects(items: &mut [ScannedProject], by: &str) {
+    match by.trim().to_lowercase().as_str() {
+        "bpm" => items.sort_by(|a, b| {
+            let ba = a.inspection.bpm.unwrap_or(-1.0);
+            let bb = b.inspection.bpm.unwrap_or(-1.0);
+            bb.partial_cmp(&ba)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.relative_path.cmp(&b.relative_path))
+        }),
+        "size" => items.sort_by(|a, b| {
+            b.inspection
+                .file_size
+                .cmp(&a.inspection.file_size)
+                .then_with(|| a.relative_path.cmp(&b.relative_path))
+        }),
+        "plugins" => items.sort_by(|a, b| {
+            b.inspection
+                .plugins
+                .len()
+                .cmp(&a.inspection.plugins.len())
+                .then_with(|| a.relative_path.cmp(&b.relative_path))
+        }),
+        _ => items.sort_by(|a, b| a.relative_path.cmp(&b.relative_path)),
+    }
+}
+
 pub fn diff_inspections(old: &FlpInspection, new: &FlpInspection) -> FlpDiff {
     let old_samples: BTreeSet<String> = old.samples.iter().map(|s| s.file_name.clone()).collect();
     let new_samples: BTreeSet<String> = new.samples.iter().map(|s| s.file_name.clone()).collect();
@@ -1122,6 +1149,24 @@ mod tests {
         let stats = summarize_fl_versions(&scanned);
         assert_eq!(stats[0], FlVersionStat { fl_version: "24.2.1".into(), project_count: 2 });
         assert_eq!(stats[1], FlVersionStat { fl_version: "21.2.3".into(), project_count: 1 });
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn sorts_scanned_projects_by_bpm() {
+        let tmp = std::env::temp_dir().join("flp_inspect_sort_test");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("a.flp"), make_synthetic_flp(95000, "Serum", None)).unwrap();
+        fs::write(tmp.join("b.flp"), make_synthetic_flp(150000, "Serum", None)).unwrap();
+        fs::write(tmp.join("c.flp"), make_synthetic_flp(128000, "Serum", None)).unwrap();
+
+        let mut scanned = scan_directory(&tmp).unwrap();
+        sort_scanned_projects(&mut scanned, "bpm");
+        assert_eq!(scanned[0].relative_path, "b.flp");
+        assert_eq!(scanned[1].relative_path, "c.flp");
+        assert_eq!(scanned[2].relative_path, "a.flp");
 
         let _ = fs::remove_dir_all(&tmp);
     }
