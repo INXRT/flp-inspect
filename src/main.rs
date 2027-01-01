@@ -1,7 +1,7 @@
 use flp_inspect::{
     audit_external_samples, diff_inspections, filter_by_bpm, filter_by_plugin, format_scan_csv,
-    inspect_project, scan_directory, summarize_plugins, FlpInspection, PluginUsageStat,
-    ScannedProject,
+    inspect_project, scan_directory, summarize_bpm, summarize_plugins, FlpInspection,
+    PluginUsageStat, ScannedProject,
 };
 use std::env;
 use std::path::Path;
@@ -24,6 +24,7 @@ fn print_usage() {
   flp-inspect scan <dir> [--min-bpm N] [--max-bpm N] [--plugin NAME] [--json|--csv]
   flp-inspect plugins <dir> [--json]
   flp-inspect samples <dir> [--strict] [--json]
+  flp-inspect bpm <dir> [--json]
   flp-inspect diff <old.flp|zip> <new.flp|zip> [--json]
   flp-inspect check <file.flp|file.zip>"
     );
@@ -256,6 +257,39 @@ fn main() {
             }
             if strict && !report.is_empty() {
                 process::exit(1);
+            }
+        }
+        "bpm" => {
+            if args.len() < 2 {
+                eprintln!("error: bpm requires a directory path");
+                print_usage();
+                process::exit(1);
+            }
+            let items = scan_directory(Path::new(args[1])).unwrap_or_else(|e| {
+                eprintln!("error: {}", e);
+                process::exit(1);
+            });
+            let summary = summarize_bpm(&items);
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&summary).unwrap());
+            } else if summary.counted_projects == 0 {
+                println!("No projects with BPM metadata found.");
+            } else {
+                println!("Projects : {}", summary.counted_projects);
+                println!(
+                    "Range    : {:.1} - {:.1} BPM",
+                    summary.min_bpm.unwrap_or(0.0),
+                    summary.max_bpm.unwrap_or(0.0)
+                );
+                println!(
+                    "Average  : {:.2} BPM (median {:.2} BPM)\n",
+                    summary.mean_bpm.unwrap_or(0.0),
+                    summary.median_bpm.unwrap_or(0.0)
+                );
+                for bucket in &summary.buckets {
+                    let bar = "#".repeat(bucket.count.min(32));
+                    println!("  {:<8} {:>4}  {}", bucket.label, bucket.count, bar);
+                }
             }
         }
         "diff" => {
