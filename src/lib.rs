@@ -30,10 +30,33 @@ const KNOWN_PLUGINS: &[&str] = &[
     "OTT",
     "SOOTHE2",
     "Ozone",
+    "ElectraX",
+    "Purity",
+    "Xpand!2",
+    "Zenology",
+    "Keyscape",
+    "Trilian",
+    "HalfTime",
+    "ShaperBox",
+    "Portal",
+    "Thermal",
+    "Effectrix",
+    "Kickstart",
+    "Sausage Fattener",
+    "Auto-Tune",
+    "Melodyne",
+    "Arcade",
+    "Scaler",
+    "Serato Sample",
     "Fruity Parametric EQ 2",
     "Fruity Limiter",
     "Fruity Reverb 2",
     "Fruity Convolver",
+    "Fruity Soft Clipper",
+    "Fruity Blood Overdrive",
+    "Fruity Delay 3",
+    "LuxeVerb",
+    "Kepler",
     "Gross Beat",
     "Edison",
     "Patcher",
@@ -1167,6 +1190,22 @@ mod tests {
         assert_eq!(scanned[0].relative_path, "b.flp");
         assert_eq!(scanned[1].relative_path, "c.flp");
         assert_eq!(scanned[2].relative_path, "a.flp");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn recognizes_expanded_fallback_plugin_names() {
+        let tmp = std::env::temp_dir().join("flp_inspect_expanded_plugs_test");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let p = tmp.join("trap.flp");
+        fs::write(&p, b"wrapper_data_Zenology_and_HalfTime_and_Fruity Soft Clipper").unwrap();
+        let info = inspect_project(&p, Some(&tmp)).unwrap();
+        assert!(info.plugins.iter().any(|x| x == "Zenology"));
+        assert!(info.plugins.iter().any(|x| x == "HalfTime"));
+        assert!(info.plugins.iter().any(|x| x == "Fruity Soft Clipper"));
 
         let _ = fs::remove_dir_all(&tmp);
     }
