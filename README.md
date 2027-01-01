@@ -1,11 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" alt="flp-inspect logo" width="112" />
-</p>
-
-<h1 align="center">flp-inspect</h1>
-
-<p align="center">
-  Read-only Rust CLI, library, and desktop app for inspecting FL Studio <code>.flp</code> projects and <code>.zip</code> loop packages.
+  <img src="assets/banner.svg" alt="flp-inspect banner" width="100%" />
 </p>
 
 <p align="center">
@@ -13,37 +7,74 @@
     <img src="https://github.com/INXRT/flp-inspect/actions/workflows/ci.yml/badge.svg" alt="CI" />
   </a>
   <a href="https://github.com/INXRT/flp-inspect/releases">
-    <img src="https://img.shields.io/github/v/release/INXRT/flp-inspect?color=ff8514" alt="Latest release" />
+    <img src="https://img.shields.io/github/v/release/INXRT/flp-inspect?color=ff8514&label=release" alt="Latest release" />
+  </a>
+  <a href="https://github.com/INXRT/flp-inspect/releases">
+    <img src="https://img.shields.io/github/downloads/INXRT/flp-inspect/total?color=2b313e&label=downloads" alt="Downloads" />
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/license-MIT-555555" alt="MIT License" />
+    <img src="https://img.shields.io/badge/license-MIT-2b313e" alt="MIT License" />
   </a>
-  <img src="https://img.shields.io/badge/rust-stable-orange" alt="Rust stable" />
+  <img src="https://img.shields.io/badge/rust-stable-ff8514" alt="Rust stable" />
 </p>
 
----
+<p align="center">
+  Parses <code>FLhd</code> and <code>FLdt</code> binary chunks directly — no Python runtime and no FL Studio install needed.
+  <br />
+  <a href="#desktop-app">Desktop App</a> ·
+  <a href="#install--build">Install</a> ·
+  <a href="#cli-usage">CLI Commands</a> ·
+  <a href="#rust-library">Rust Library</a>
+</p>
 
-`flp-inspect` parses `FLhd` and `FLdt` binary chunks directly with no Python runtime and no FL Studio installation required. Use it from the command line, embed it as a Rust crate, or run the optional Windows desktop app under `desktop/`.
+<p align="center">
+  <img src="assets/divider.svg" alt="" width="100%" />
+</p>
 
-## Features
+<a id="features"></a>
+<p>
+  <img src="assets/header-features.svg" alt="Features" width="100%" />
+</p>
 
-- Parses standalone `.flp` files and Zipped Loop Packages (`.zip`)
-- Extracts BPM, PPQ, FL Studio version, channel count, title, and genre
-- Lists detected VST and FL stock plugins
-- Flags external sample paths that point outside the project folder
-- Scans project directories recursively (skipping `Backup/` and unrelated `.zip` files)
-- Filters and sorts scan output with table, `--json`, `--csv`, or `--md` formats
-- Ranks plugin usage across a library (`plugins`)
-- Audits external sample paths across a folder (`samples`)
-- Computes tempo distribution (`bpm`) and FL Studio version counts (`versions`)
-- Diffs two `.flp` or `.zip` revisions side by side (`diff`)
-- Strictly read-only — never writes to or modifies project files
+| Area | What you get |
+| :--- | :--- |
+| **Project parsing** | Reads standalone `.flp` files and Zipped Loop Packages (`.zip`) |
+| **Metadata** | Extracts BPM, PPQ, FL Studio version, channel count, title, and genre |
+| **Plugins & samples** | Lists detected VST / FL stock plugins and flags external sample paths |
+| **Folder scanning** | Recursively scans project folders while skipping `Backup/` and unrelated `.zip` archives |
+| **Reports & export** | Table, `--json`, `--csv`, and `--md` output with BPM, plugin, external-only, and sort filters |
+| **Library insights** | Ranks plugin usage (`plugins`), audits external WAVs (`samples`), summarizes tempo (`bpm`) and versions (`versions`) |
+| **Diffing** | Compares tempo, plugins, and sample references between two saves (`diff`) |
+| **Safety** | Strictly read-only — never edits or resaves project files |
 
-## Installation
+<br />
 
-### Prebuilt binary (Windows)
+<a id="desktop-app"></a>
+<p>
+  <img src="assets/header-desktop.svg" alt="Desktop App" width="100%" />
+</p>
 
-Download `flp-inspect-windows-x64.exe` from [Releases](https://github.com/INXRT/flp-inspect/releases) and add it to your `PATH` (or rename it to `flp-inspect.exe`).
+An optional standalone Windows GUI lives under `desktop/`, built with **Tauri v2** and **Microsoft Fluent UI v9** (`@fluentui/react-components`) in a dark charcoal and orange theme (with a light mode toggle).
+
+<p align="center">
+  <img src="assets/desktop-preview.png" alt="flp-inspect desktop app screenshot" width="820" />
+</p>
+
+- **Inspect** — open any `.flp` or `.zip`, check tempo, FL version, channels, plugins, and sample paths, reveal in Explorer, copy JSON
+- **Library** — scan a projects folder, filter by BPM range, plugin name, or external-only samples, sort, export CSV or Markdown
+- **Insights** — BPM distribution bars, FL Studio version breakdown, top plugins ranking, external sample audit
+- **Diff** — compare two revisions side by side with added and removed plugins and samples
+
+<br />
+
+<a id="install--build"></a>
+<p>
+  <img src="assets/header-install.svg" alt="Install & Build" width="100%" />
+</p>
+
+### Prebuilt CLI binary (Windows)
+
+Download `flp-inspect-windows-x64.exe` from [Releases](https://github.com/INXRT/flp-inspect/releases), rename it to `flp-inspect.exe` if you like, and place it on your `PATH`.
 
 ### Build CLI from source
 
@@ -53,16 +84,9 @@ Requires a stable Rust toolchain.
 cargo build --release
 ```
 
-Binary output: `target/release/flp-inspect` (or `.exe` on Windows).
+Output: `target/release/flp-inspect` (or `flp-inspect.exe` on Windows).
 
-### Desktop UI (optional)
-
-A standalone desktop app lives under `desktop/`, built with Tauri v2 and Microsoft Fluent UI v9 (`@fluentui/react-components`) in a dark charcoal and orange theme.
-
-- **Inspect** — open a `.flp` or `.zip`, check tempo/version/plugins/sample locations, reveal in Explorer, copy JSON
-- **Library** — scan a projects folder, filter by BPM range, plugin name, or external samples, sort, export CSV or Markdown
-- **Insights** — BPM histogram, FL Studio version breakdown, top plugins, external sample audit
-- **Diff** — compare two revisions side by side with added/removed plugins and samples
+### Build desktop app
 
 ```bash
 cd desktop
@@ -70,13 +94,22 @@ npm install
 npx tauri build --no-bundle
 ```
 
-Executable output: `desktop/src-tauri/target/release/flp-inspect-desktop.exe`.
+Output: `desktop/src-tauri/target/release/flp-inspect-desktop.exe`.
 
-## Commands
+<br />
+
+<a id="cli-usage"></a>
+<p>
+  <img src="assets/header-cli.svg" alt="CLI Usage" width="100%" />
+</p>
+
+<p align="center">
+  <img src="assets/cli-preview.png" alt="flp-inspect CLI output" width="760" />
+</p>
 
 | Command | Description |
 | :--- | :--- |
-| `flp-inspect <file>` | Inspect a single `.flp` or `.zip` file (`--json` supported) |
+| `flp-inspect <file>` | Inspect a single `.flp` or `.zip` file (`--json`) |
 | `flp-inspect scan <dir>` | Scan a projects folder (`--min-bpm`, `--max-bpm`, `--plugin`, `--ext-only`, `--sort`, `--json`, `--csv`, `--md`) |
 | `flp-inspect plugins <dir>` | Rank most-used plugins across a folder (`--json`) |
 | `flp-inspect samples <dir>` | Audit external sample paths across a folder (`--strict`, `--json`) |
@@ -85,64 +118,37 @@ Executable output: `desktop/src-tauri/target/release/flp-inspect-desktop.exe`.
 | `flp-inspect diff <old> <new>` | Compare BPM, plugins, and samples between two saves (`--json`) |
 | `flp-inspect check <file>` | Exit with status `1` if a project references external sample paths |
 
-## Examples
-
-Inspect a single project:
+### Common workflows
 
 ```bash
+# Inspect a single project or zipped loop package
 flp-inspect path/to/beat.flp
 flp-inspect path/to/beat.zip --json
-```
 
-```text
-File      : Midnight_Drop.flp (flp, 1.84 MB)
-FL Version: 24.2.1.4520
-Tempo     : 128 BPM (96 PPQ, 18 channels)
-Parser    : native-flp-stream
-
-Plugins (4):
-  - FabFilter Pro-Q 4
-  - Fruity Limiter
-  - Serum
-  - Valhalla VintageVerb
-
-Samples (2 total, 1 external):
-  [ok]  Samples/Kick_909.wav
-  [ext] C:\Users\Producer\Downloads\Snare_04.wav
-```
-
-Scan and filter a project library:
-
-```bash
+# Scan and filter a project library
 flp-inspect scan "D:\FL Studio\Projects"
 flp-inspect scan "D:\FL Studio\Projects" --min-bpm 120 --max-bpm 135 --sort bpm
 flp-inspect scan "D:\FL Studio\Projects" --plugin serum --csv > serum_projects.csv
 flp-inspect scan "D:\FL Studio\Projects" --ext-only --md > external_audit.md
-```
 
-Audit plugins, tempos, versions, and external samples:
-
-```bash
+# Audit plugins, external samples, tempos, and FL versions
 flp-inspect plugins "D:\FL Studio\Projects"
 flp-inspect samples "D:\FL Studio\Projects" --strict
 flp-inspect bpm "D:\FL Studio\Projects"
 flp-inspect versions "D:\FL Studio\Projects"
-```
 
-Compare two revisions:
-
-```bash
+# Compare two revisions or gate a single file before sharing
 flp-inspect diff beat_v1.flp beat_v2.flp
 flp-inspect diff beat_v1.flp beat_v2.flp --json
-```
-
-Check one project before sending it to a collaborator:
-
-```bash
 flp-inspect check path/to/beat.flp
 ```
 
-## Rust library usage
+<br />
+
+<a id="rust-library"></a>
+<p>
+  <img src="assets/header-library.svg" alt="Rust Library" width="100%" />
+</p>
 
 ```rust
 use std::path::Path;
@@ -163,11 +169,14 @@ let external_audit = audit_external_samples(&library);
 let house = filter_by_bpm(library, Some(120.0), Some(132.0));
 ```
 
-## Limitations
+<br />
+
+<a id="notes"></a>
+<p>
+  <img src="assets/header-notes.svg" alt="Notes & License" width="100%" />
+</p>
 
 - Read-only. It never edits or resaves `.flp` files.
-- Plugin detection combines `FLdt` event `201` strings with a UTF-8/UTF-16 scan for known VST and FL stock plugin names, so heavily obfuscated wrapper names may not be listed.
+- Plugin detection combines `FLdt` event `201` strings with a UTF-8 / UTF-16 scan for known VST and FL stock plugin names, so heavily obfuscated wrapper names may not appear.
 
-## License
-
-MIT
+Released under the [MIT License](LICENSE).
