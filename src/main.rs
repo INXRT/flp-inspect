@@ -1,4 +1,4 @@
-use flp_inspect::{diff_inspections, inspect_project, FlpInspection};
+use flp_inspect::{diff_inspections, inspect_project, scan_directory, FlpInspection, ScannedProject};
 use std::env;
 use std::path::Path;
 use std::process;
@@ -17,9 +17,38 @@ fn print_usage() {
     eprintln!(
         "Usage:
   flp-inspect <file.flp|file.zip> [--json]
+  flp-inspect scan <dir> [--json]
   flp-inspect diff <old.flp|zip> <new.flp|zip> [--json]
   flp-inspect check <file.flp|file.zip>"
     );
+}
+
+fn print_scan_table(items: &[ScannedProject]) {
+    if items.is_empty() {
+        println!("No FL Studio .flp or .zip projects found.");
+        return;
+    }
+    println!(
+        "{:<42}  {:<4}  {:>7}  {:>7}  {:>8}",
+        "PROJECT", "FMT", "BPM", "PLUGINS", "EXT WAVS"
+    );
+    println!("{}", "-".repeat(76));
+    for item in items {
+        let info = &item.inspection;
+        let bpm = info
+            .bpm
+            .map(|b| format!("{:.1}", b))
+            .unwrap_or_else(|| "-".to_string());
+        println!(
+            "{:<42}  {:<4}  {:>7}  {:>7}  {:>8}",
+            item.relative_path,
+            info.project_format,
+            bpm,
+            info.plugins.len(),
+            info.external_sample_count
+        );
+    }
+    println!("\nTotal: {} project(s)", items.len());
 }
 
 fn print_inspection(info: &FlpInspection) {
@@ -97,6 +126,22 @@ fn main() {
     }
 
     match args[0] {
+        "scan" => {
+            if args.len() < 2 {
+                eprintln!("error: scan requires a directory path");
+                print_usage();
+                process::exit(1);
+            }
+            let items = scan_directory(Path::new(args[1])).unwrap_or_else(|e| {
+                eprintln!("error: {}", e);
+                process::exit(1);
+            });
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&items).unwrap());
+            } else {
+                print_scan_table(&items);
+            }
+        }
         "diff" => {
             if args.len() < 3 {
                 eprintln!("error: diff requires two project paths");
