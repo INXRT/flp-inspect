@@ -293,7 +293,7 @@ export default function App() {
 
         <footer className="app-footer">
           <span>{status}</span>
-          <span className="mono-text">flp-inspect 0.4.0 · Read-only</span>
+          <span className="mono-text">flp-inspect 0.5.0 · Read-only</span>
         </footer>
       </div>
     </FluentProvider>

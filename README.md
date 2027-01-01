@@ -72,9 +72,15 @@ An optional standalone Windows GUI lives under `desktop/`, built with **Tauri v2
   <img src="assets/header-install.svg" alt="Install & Build" width="100%" />
 </p>
 
-### Prebuilt CLI binary (Windows)
+### Prebuilt binaries (Windows)
 
-Download `flp-inspect-windows-x64.exe` from [Releases](https://github.com/INXRT/flp-inspect/releases), rename it to `flp-inspect.exe` if you like, and place it on your `PATH`.
+Download from [Releases](https://github.com/INXRT/flp-inspect/releases):
+
+- **`flp-inspect-desktop.exe`** — standalone Fluent UI desktop app
+- **`flp-inspect.exe`** — command-line tool (place on your `PATH`)
+- **`SHA256SUMS.txt`** — checksums to verify downloads
+
+> **Edge / SmartScreen notice:** Release binaries are currently unsigned (free OSS code signing isn't wired up yet), so Microsoft Edge or Windows SmartScreen may show an *"isn't commonly downloaded"* or *"Windows protected your PC"* prompt. You can verify the SHA-256 hash against `SHA256SUMS.txt` (`Get-FileHash .\flp-inspect-desktop.exe -Algorithm SHA256`), build directly from source below, or choose **Keep → More info → Run anyway** if you trust the build.
 
 ### Build CLI from source
 
