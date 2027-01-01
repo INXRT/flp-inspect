@@ -37,15 +37,28 @@ body,
   min-width: 0;
 }
 
-.brand-mark {
-  width: 24px;
-  height: 24px;
+.brand-logo {
+  width: 28px;
+  height: 28px;
   border-radius: 6px;
-  background: #115ea3;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
   flex-shrink: 0;
+}
+
+.empty-logo {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  display: block;
+}
+
+.empty-state code {
+  font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--colorBrandBackground2);
+  color: var(--colorBrandForeground1);
 }
 
 .brand-title {

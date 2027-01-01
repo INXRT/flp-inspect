@@ -208,7 +208,7 @@ export default function LibraryView({
                       >
                         <TableCell className="mono-text">{item.relativePath}</TableCell>
                         <TableCell>
-                          <Badge appearance="outline" color="informative">
+                          <Badge appearance="outline" color="brand">
                             {info.projectFormat.toUpperCase()}
                           </Badge>
                         </TableCell>
