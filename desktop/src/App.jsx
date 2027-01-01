@@ -5,8 +5,6 @@ import {
   TabList,
   ToggleButton,
   Tooltip,
-  webDarkTheme,
-  webLightTheme,
 } from '@fluentui/react-components';
 import {
   DataBarVerticalRegular,
@@ -22,6 +20,8 @@ import InspectView from './components/InspectView';
 import LibraryView from './components/LibraryView';
 import InsightsView from './components/InsightsView';
 import DiffView from './components/DiffView';
+import logoUrl from './assets/logo.png';
+import { flpDarkTheme, flpLightTheme } from './theme';
 
 function joinPath(dir, rel) {
   const sep = dir.includes('\\') ? '\\' : '/';
@@ -204,17 +204,11 @@ export default function App() {
   };
 
   return (
-    <FluentProvider theme={darkMode ? webDarkTheme : webLightTheme}>
+    <FluentProvider theme={darkMode ? flpDarkTheme : flpLightTheme}>
       <div className="app-shell">
         <header className="app-header">
           <div className="brand-group">
-            <span className="brand-mark" aria-hidden="true">
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-                <rect x="1.5" y="4.5" width="2.5" height="5" rx="0.8" fill="#ffffff" />
-                <rect x="5.75" y="2" width="2.5" height="10" rx="0.8" fill="#ffffff" />
-                <rect x="10" y="3.5" width="2.5" height="7" rx="0.8" fill="#ffffff" />
-              </svg>
-            </span>
+            <img src={logoUrl} alt="" className="brand-logo" />
             <span className="brand-title">flp-inspect</span>
           </div>
 

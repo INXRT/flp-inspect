@@ -18,6 +18,7 @@ import {
   FolderOpenRegular,
   WarningRegular,
 } from '@fluentui/react-icons';
+import logoUrl from '../assets/logo.png';
 
 function formatBytes(bytes = 0) {
   if (!bytes) return '0 B';
@@ -67,7 +68,7 @@ export default function InspectView({
         </div>
       ) : !inspection ? (
         <div className="empty-state">
-          <DocumentSearchRegular style={{ fontSize: 32 }} />
+          <img src={logoUrl} alt="" className="empty-logo" />
           <h3>Inspect an FL Studio project</h3>
           <p>
             Select a standalone <code>.flp</code> file or a Zipped Loop Package (<code>.zip</code>)
@@ -130,7 +131,7 @@ export default function InspectView({
             ) : (
               <div className="chip-wrap">
                 {inspection.plugins.map((plug) => (
-                  <Badge key={plug} appearance="tint" color="informative" size="large">
+                  <Badge key={plug} appearance="tint" color="brand" size="large">
                     {plug}
                   </Badge>
                 ))}
