@@ -19,6 +19,7 @@
 </p>
 
 <p align="center">
+  Read-only Rust CLI and library for inspecting and diffing FL Studio .flp and .zip project files
   Parses <code>FLhd</code> and <code>FLdt</code> binary chunks directly — no Python runtime and no FL Studio install needed.
   <br />
   <a href="#desktop-app">Desktop App</a> ·
