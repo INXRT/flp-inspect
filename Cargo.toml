@@ -1,6 +1,6 @@
 [package]
 name = "flp-inspect"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Read-only Rust CLI and library for inspecting and diffing FL Studio .flp and .zip project files"
 license = "MIT"

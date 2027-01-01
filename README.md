@@ -10,8 +10,9 @@ It parses `FLhd` and `FLdt` binary chunks directly (no Python or FL Studio insta
 - Extracts BPM, PPQ, channel count, FL version, title, and genre
 - Lists detected VST and FL stock plugins
 - Flags external sample paths that point outside the project directory
-- Diffs two `.flp` or `.zip` revisions (BPM changes, added/removed plugins, added/removed samples)
-- Outputs plain text or `--json`
+- Recursively scans project folders (`scan`) with plain table, `--json`, or `--csv` export
+- Ranks most-used plugins across a beat library (`plugins`)
+- Diffs two `.flp` or `.zip` revisions (`diff`)
 
 ## Build
 
@@ -21,11 +22,26 @@ cargo build --release
 
 ## Usage
 
-Inspect a project file or zipped loop package:
+Inspect a single project file or zipped loop package:
 
 ```bash
 flp-inspect path/to/beat.flp
 flp-inspect path/to/beat.zip --json
+```
+
+Scan a whole FL Studio projects directory (skips `Backup/` and unrelated `.zip` archives):
+
+```bash
+flp-inspect scan "D:\FL Studio\Projects"
+flp-inspect scan "D:\FL Studio\Projects" --csv > projects.csv
+flp-inspect scan "D:\FL Studio\Projects" --json
+```
+
+Rank plugins used across a projects folder:
+
+```bash
+flp-inspect plugins "D:\FL Studio\Projects"
+flp-inspect plugins "D:\FL Studio\Projects" --json
 ```
 
 Diff two revisions:
@@ -64,12 +80,15 @@ Samples (2 total, 1 external):
 
 ```rust
 use std::path::Path;
-use flp_inspect::{diff_inspections, inspect_project};
+use flp_inspect::{diff_inspections, inspect_project, scan_directory, summarize_plugins};
 
 let a = inspect_project(Path::new("v1.flp"), None)?;
 let b = inspect_project(Path::new("v2.flp"), None)?;
 let diff = diff_inspections(&a, &b);
 println!("{}", diff.summary);
+
+let library = scan_directory(Path::new("projects"))?;
+let top_plugins = summarize_plugins(&library);
 ```
 
 ## Limitations
