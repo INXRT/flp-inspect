@@ -507,6 +507,64 @@ pub fn inspect_project(
     ))
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScannedProject {
+    pub relative_path: String,
+    pub inspection: FlpInspection,
+}
+
+fn collect_project_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if path.is_dir() {
+            if name.starts_with('.') || name.eq_ignore_ascii_case("Backup") {
+                continue;
+            }
+            collect_project_files(&path, out);
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|s| s.to_lowercase())
+            .unwrap_or_default();
+        if ext == "flp" || (ext == "zip" && is_fl_project_zip(&path)) {
+            out.push(path);
+        }
+    }
+}
+
+/// Recursively finds and inspects all `.flp` files and valid FL Studio `.zip` packages under `root`.
+pub fn scan_directory(root: &Path) -> Result<Vec<ScannedProject>, String> {
+    if !root.is_dir() {
+        return Err(format!("Directory does not exist: {}", root.display()));
+    }
+    let mut paths = Vec::new();
+    collect_project_files(root, &mut paths);
+    paths.sort();
+
+    let mut results = Vec::new();
+    for p in paths {
+        let rel = p
+            .strip_prefix(root)
+            .unwrap_or(&p)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if let Ok(inspection) = inspect_project(&p, p.parent()) {
+            results.push(ScannedProject {
+                relative_path: rel,
+                inspection,
+            });
+        }
+    }
+    Ok(results)
+}
+
 pub fn diff_inspections(old: &FlpInspection, new: &FlpInspection) -> FlpDiff {
     let old_samples: BTreeSet<String> = old.samples.iter().map(|s| s.file_name.clone()).collect();
     let new_samples: BTreeSet<String> = new.samples.iter().map(|s| s.file_name.clone()).collect();
@@ -650,6 +708,25 @@ mod tests {
         assert_eq!(diff.removed_plugins, vec!["Serum".to_string()]);
         assert_eq!(diff.added_samples, vec!["Snare.wav".to_string()]);
         assert_eq!(diff.removed_samples, vec!["Kick.wav".to_string()]);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn scans_directory_recursively_and_skips_backups() {
+        let tmp = std::env::temp_dir().join("flp_inspect_scan_test");
+        let _ = fs::remove_dir_all(&tmp);
+        let sub = tmp.join("ProjectA");
+        let backup = sub.join("Backup");
+        fs::create_dir_all(&backup).unwrap();
+
+        fs::write(sub.join("beat.flp"), make_synthetic_flp(140000, "Serum", None)).unwrap();
+        fs::write(backup.join("autosave.flp"), make_synthetic_flp(140000, "Serum", None)).unwrap();
+
+        let scanned = scan_directory(&tmp).unwrap();
+        assert_eq!(scanned.len(), 1);
+        assert_eq!(scanned[0].relative_path, "ProjectA/beat.flp");
+        assert_eq!(scanned[0].inspection.bpm, Some(140.0));
 
         let _ = fs::remove_dir_all(&tmp);
     }
